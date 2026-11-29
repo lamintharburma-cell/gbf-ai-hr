@@ -281,7 +281,8 @@ function dispatchApiAction_(data) {
     case "get_employee_payslip":
     case "save_payslip_to_drive":
     case "update_reward_settings":
-    case "sync_formula_registry": {
+    case "sync_formula_registry":
+    case "install_triggers": {
       const actor = resolveAuthenticatedActor_(safeData);
       if (!actor.authenticated) {
         return { success: false, auth_required: true, message: actor.message };
@@ -312,6 +313,11 @@ function dispatchApiAction_(data) {
           return updateRewardSettingsInSheet(safeData);
         case "sync_formula_registry":
           return syncKpiFormulaRegistrySheet(safeData.emp_id);
+        case "install_triggers": {
+          const auth = assertAuthorizedRole_(safeData.emp_id, ["TM"]);
+          if (!auth.authorized) return { success: false, message: auth.message };
+          return installGroupDigestTriggers();
+        }
       }
       return { success: false, message: "Unknown action: " + action };
     }
@@ -447,7 +453,9 @@ function initApproverSettings() {
     ["TELEGRAM_GROUP_THREAD_ID", canonical.TELEGRAM_GROUP_THREAD_ID !== undefined ? String(canonical.TELEGRAM_GROUP_THREAD_ID) : "", "Optional Telegram Forum Topic Thread ID (Blank = Main Group)"],
     ["GROUP_ATTENDANCE_BROADCAST", val("GROUP_ATTENDANCE_BROADCAST", "YES"), "YES ထားပါက Check-In / Check-Out ဝင်တိုင်း Telegram Group သို့ အစဉ်လိုက်စာရင်းနှင့် Map အကွာအဝေး ပို့မည်"],
     ["GROUP_ATTENDANCE_MODE", val("GROUP_ATTENDANCE_MODE", "LIVE_EDIT"), "LIVE_EDIT = ယနေ့ Group စာတစ်စောင်တည်းကို အချိန်နှင့်တစ်ပြေးညီ Update လုပ်မည် | NEW_MESSAGE = ဝင်တိုင်း စာအသစ်ပို့မည်"],
-    ["GROUP_DIGEST_ENABLED", val("GROUP_DIGEST_ENABLED", "YES"), "YES ထားပါက မနက် 09:20 နှင့် ညနေ 06:15 တွင် Group Summary Digest ပို့မည် (တနင်္ဂနွေ ပိတ်)"]
+    ["GROUP_DIGEST_ENABLED", val("GROUP_DIGEST_ENABLED", "YES"), "YES ထားပါက မနက် 09:20 နှင့် ညနေ 06:15 တွင် Group Summary Digest ပို့မည် (တနင်္ဂနွေ ပိတ်)"],
+    ["MORNING_REMINDER_ENABLED", val("MORNING_REMINDER_ENABLED", "YES"), "YES = မနက် 07:00–09:30 နာရီဝက်ခြား (၆ ကြိမ်) မဝင်ရသေးသူတိုင်းထံ Private Reminder ပို့မည်"],
+    ["AUTO_ASSIST_CHECKIN_EMP_IDS", val("AUTO_ASSIST_CHECKIN_EMP_IDS", "1001"), "08:55–09:00 AM အတွင်း မဝင်ရသေးပါက HQ MVP Assistant Check-In သွင်းပေးမည့် Emp ID များ"]
   ];
 
   const rowsToAppend = defaultRows.filter(r => !existingKeys.has(r[0]));

@@ -413,7 +413,9 @@ function mergeSystemSettings_(existingMap) {
     ["GROUP_ATTENDANCE_BROADCAST", "YES", "YES ထားပါက Check-In / Check-Out ဝင်တိုင်း Telegram Group သို့ အစဉ်လိုက်စာရင်းနှင့် Map အကွာအဝေး ပို့မည်"],
     ["GROUP_ATTENDANCE_MODE", "LIVE_EDIT", "LIVE_EDIT = ယနေ့ Group Live Board တစ်စောင်တည်းကို Update လုပ်မည် | NEW_MESSAGE = ဝင်တိုင်း စာအသစ်ပို့မည်"],
     ["TELEGRAM_GROUP_THREAD_ID", "", "Telegram Forum Group တွင် Topic Thread ID သီးသန့်ပို့လိုပါက ထည့်ရန် (မလိုပါက အလွတ်ထားပါ)"],
-    ["GROUP_DIGEST_ENABLED", "YES", "YES = မနက် 09:20 AM Roll-Call နှင့် ညနေ 06:15 PM Summary Auto-Digest Group သို့ ပို့မည်"]
+    ["GROUP_DIGEST_ENABLED", "YES", "YES = မနက် 09:20 AM Roll-Call နှင့် ညနေ 06:15 PM Summary Auto-Digest Group သို့ ပို့မည်"],
+    ["MORNING_REMINDER_ENABLED", "YES", "YES = မနက် 07:00 မှ 09:30 ထိ နာရီဝက်ခြား (၆ ကြိမ်) မဝင်ရသေးသူတိုင်းထံ Private Reminder ပို့မည် (တနင်္ဂနွေ ပိတ်)"],
+    ["AUTO_ASSIST_CHECKIN_EMP_IDS", "1001", "မနက် 08:55–09:00 AM အတွင်း Check-In မဝင်ရသေးပါက HQ MVP Assistant Check-In သွင်းပေးမည့် Emp ID များ (ပိတ်လိုပါက အလွတ်ထားပါ)"]
   ];
 
   const mergedRows = [];

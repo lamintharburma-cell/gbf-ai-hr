@@ -778,6 +778,7 @@ test('Test 9: Telegram Group Live Board, Topic Thread, Scoped Menus, In-Place Pr
     return {
       getLastRow: () => rowsRef.length,
       getLastColumn: () => rowsRef[0].length,
+      appendRow: r => rowsRef.push(r),
       getDataRange: () => ({ getValues: () => rowsRef, getDisplayValues: () => rowsRef.map(r => r.map(String)) }),
       getRange: (r, c, nr, nc) => {
         const rr = nr || 1, cc = nc || 1;
@@ -1077,6 +1078,48 @@ test('Test 9: Telegram Group Live Board, Topic Thread, Scoped Menus, In-Place Pr
   assert.equal(context.handleBotCommand_('-1003886390064', false, 'User', '/start@OtherBot', { message_id: 909, from_user_id: '6062798917' }), false);
   assert.equal(deletedMessages.length, delBeforeOther, 'Must NEVER delete commands addressed to another bot');
   assert.equal(sentMessages.length, sentBeforeOther, 'Must NEVER reply to commands addressed to another bot');
+
+  // 11. v9.6.6 6x Morning Check-In Reminders (07:00–09:30) + 08:55–09:00 MVP Assistant Check-In (1001)
+  // Tuesday 2026-11-24 07:05 AM Yangon = 2026-11-24T00:35:00Z
+  const mon0705 = new Date('2026-11-24T00:35:00Z');
+  const sentBeforeRem = sentMessages.length;
+  const rem1 = context.runMorningCheckInReminders(false, mon0705);
+  assert.equal(rem1.ok, true);
+  assert.equal(rem1.slot, 1);
+  // Emp 1001 already checked in, 3013 has Approved Leave (from step 6 above) -> ONLY bound pending staff 1003 reminded!
+  assert.equal(rem1.sent, 1, 'Expected reminder ONLY to bound pending staff (1003), skipping checked-in 1001 and Approved-Leave 3013');
+  assert.equal(sentMessages.length, sentBeforeRem + 1);
+  assert.equal(String(sentMessages.at(-1).chat_id), '888000222');
+  // Same 30-min slot must deduplicate cleanly
+  assert.equal(context.runMorningCheckInReminders(false, new Date('2026-11-24T00:50:00Z')).skipped, 'already_sent_slot');
+  // Next 30-min slot (07:35 AM Yangon = 01:05Z) sends slot #2
+  const rem2 = context.runMorningCheckInReminders(false, new Date('2026-11-24T01:05:00Z'));
+  assert.equal(rem2.ok, true);
+  assert.equal(rem2.slot, 2);
+  // Outside window (10:05 AM Yangon = 03:35Z) skips
+  assert.equal(context.runMorningCheckInReminders(false, new Date('2026-11-24T03:35:00Z')).skipped, 'outside_window');
+  // Sunday 2026-11-29 07:05 AM Yangon skips
+  assert.equal(context.runMorningCheckInReminders(false, new Date('2026-11-29T00:35:00Z')).skipped, 'sunday');
+
+  // Assistant Check-In at 08:56 AM Yangon (02:26Z) skips 1001 if already checked in; when attRows cleared, records MVP 0m for 1001 once
+  const tue0856 = new Date('2026-11-24T02:26:00Z');
+  const assistAlready = context.runAssistantCheckInCheck(false, tue0856);
+  assert.equal(assistAlready.ok, true);
+  assert.equal(assistAlready.checkedInIds.length, 0, 'Must NOT duplicate check-in when 1001 already checked in');
+
+  // Remove 1001's attendance row and verify Assistant Check-In records MVP + HQ 0m once and deduplicates on 2nd call
+  attRows.splice(1, 1);
+  const assistNew = context.runAssistantCheckInCheck(false, tue0856);
+  assert.equal(assistNew.ok, true);
+  assert.equal(assistNew.checkedInIds.length, 1);
+  assert.equal(assistNew.checkedInIds[0], '1001');
+  assert.equal(attRows.at(-1)[2], '1001');
+  assert.equal(attRows.at(-1)[9], 'MVP');
+  assert.equal(attRows.at(-1)[7], '0');
+  const assistDup = context.runAssistantCheckInCheck(false, tue0856);
+  assert.equal(assistDup.checkedInIds.length, 0, 'Idempotency must prevent duplicate Assistant Check-In');
+  // Sunday Assistant Check-In MUST skip
+  assert.equal(context.runAssistantCheckInCheck(false, new Date('2026-11-29T02:26:00Z')).skipped, 'sunday');
 });
 
 test('Test 10: Security Session Hardening (Mon–Sat TTL, Zero-Trust doGet/API, PIN Lockout, Anonymous Voice & Pre-Auth Roster)', () => {

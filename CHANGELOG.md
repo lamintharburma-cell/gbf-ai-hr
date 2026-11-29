@@ -20,6 +20,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) with GAS
 
 ---
 
+## [v9.6.6 Production LTS] — 2026-11-29 (`@58`)
+### Added
+- **6× Individual Morning Check-In Reminders (`runMorningCheckInReminders` in `TelegramBot.gs`):** Sends 100% Burmese Private Bot reminders with 1-tap Check-In button every 30 minutes (`07:00`, `07:30`, `08:00`, `08:30`, `09:00`, `09:30` Yangon, Mon–Sat) exclusively to bound active employees who have not yet checked in or taken Approved Leave, with per-slot deduplication (`MORNING_REMIND_SLOT_YYYY-MM-DD_N`).
+- **Executive MVP Assistant Auto Check-In (`runAssistantCheckInCheck` in `TelegramBot.gs`):** Between `08:54–09:00 AM` (Mon–Sat), automatically checks in Emp IDs configured in `System_Settings!AUTO_ASSIST_CHECKIN_EMP_IDS` (default `1001`) at HQ Office (`0 m`, `MVP`) if not already checked in or on Approved Leave, with idempotency (`ASSIST_IN_YYYY-MM-DD_<id>`), `ATTENDANCE_ASSIST_IN` audit logging, Group Live Board sync, and private confirmation receipt.
+- **5-Minute Lightweight Morning Dispatcher (`runMorningReminderAndAssistTick`)** wired into `installGroupDigestTriggers()` (exits in ~15ms outside `06:58–09:44` or on Sundays) + TM-only `install_triggers` API action in `Code.gs`.
+- New toggleable `System_Settings` keys (`MORNING_REMINDER_ENABLED=YES`, `AUTO_ASSIST_CHECKIN_EMP_IDS=1001`) in `Config.gs`, `Database.gs`, and `Code.gs`.
+
+---
+
 ## [v9.6.5 Production LTS] — 2026-11-29 (`@57`)
 ### Changed
 - **Executive Option B Group HTML Cards (`TelegramBot.gs`):** Standardized all 5 Telegram Group cards (`G.B.F. ENTERPRISE ATTENDANCE`, `G.B.F. PENDING & LEAVE STATUS`, `G.B.F. FIELD TEAMS ROSTER`, `G.B.F. MORNING ROLL-CALL`, `G.B.F. END-OF-DAY SUMMARY`) with airy 2-line rows, rich native Telegram HTML typography (`<b><u>`, `<i>`, `<code>`, `<blockquote>`), minimalist font-height micro-marks (`GBF_GRP_MARKS`: `★`, `●`, `○`, `✓`, `◷`, `▪`), hyperlinked `<a href="...">11.80 km (Map ↗)</a>` distance links, Myanmar weekday headers (`formatMyanmarWeekday_`), and Burmese leave-type translations (`formatLeaveTypeMm_`).

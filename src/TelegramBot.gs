@@ -2313,15 +2313,260 @@ function runEveningAttendanceDigest(ignoreSunday) {
 }
 
 /**
- * Installs idempotent daily Apps Script time triggers for 09:20 AM & 06:15 PM Group Digests.
+ * ⏰ Fast Yangon clock helper (returns `{ ygnMin, hh, mm, todayStr, isSunday }`).
+ */
+function getYangonClockParts_(dateObj) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  const ygn = new Date(d.getTime() + 390 * 60000);
+  const hh = ygn.getUTCHours();
+  const mm = ygn.getUTCMinutes();
+  const yyyy = ygn.getUTCFullYear();
+  const mo = String(ygn.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(ygn.getUTCDate()).padStart(2, "0");
+  return {
+    ygnMin: (hh * 60) + mm,
+    hh: hh,
+    mm: mm,
+    todayStr: `${yyyy}-${mo}-${dd}`,
+    isSunday: ygn.getUTCDay() === 0
+  };
+}
+
+/**
+ * 🤖 Executive Assistant Auto Check-In (`08:55–09:00 AM` MVP) for Emp IDs listed in `AUTO_ASSIST_CHECKIN_EMP_IDS`.
+ * Skips Sundays, Approved Leaves, and employees who have already checked in.
+ */
+function runAssistantCheckInCheck(forceRun, nowOverride) {
+  try {
+    const now = nowOverride instanceof Date ? nowOverride : new Date();
+    const clk = getYangonClockParts_(now);
+    const isForced = forceRun === true;
+    if (!isForced && (clk.isSunday || isSundayInYangon_(now))) return { skipped: "sunday" };
+    if (!isForced && (clk.ygnMin < 534 || clk.ygnMin > 540)) return { skipped: "outside_window" };
+
+    const settings = getSettings();
+    const targetIds = String(settings.AUTO_ASSIST_CHECKIN_EMP_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
+    if (targetIds.length === 0) return { skipped: "disabled" };
+
+    const ss = getGBFSpreadsheet_();
+    const empSheet = ss.getSheetByName("HR_Employees");
+    const attSheet = ss.getSheetByName("Daily_Attendance");
+    if (!empSheet || !attSheet) return { skipped: "missing_sheets" };
+
+    const todayStr = Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+    const currentMonth = todayStr.slice(0, 7);
+    const officeLat = parseFloat(settings.OFFICE_LAT) || 16.804683;
+    const officeLng = parseFloat(settings.OFFICE_LNG) || 96.177149;
+
+    const st = getFullSystemState("__GROUP_VIEWER__", "AssistCheck", null, currentMonth);
+    const sys = (st && st.system) ? st.system : {};
+    const checkedIds = new Set((sys.today_checked_in_list || []).map(x => String(x.id).trim()));
+    const approvedLeaveIds = new Set(
+      (sys.today_leaves_list || [])
+        .filter(lv => String(lv.status || "").trim() === "Approved")
+        .map(lv => String(lv.id).trim())
+    );
+
+    const empRows = empSheet.getDataRange().getValues();
+    const empById = {};
+    for (let i = 1; i < empRows.length; i++) {
+      const id = String(empRows[i][1] || "").trim();
+      const status = String(empRows[i][7] || "Active").trim().toLowerCase();
+      if (id && status !== "inactive") {
+        empById[id] = {
+          id: id,
+          name: String(empRows[i][2] || "").trim(),
+          chatId: sanitizeTelegramChatId_(empRows[i][0])
+        };
+      }
+    }
+
+    const processed = [];
+    const displayTime = Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "hh:mm a");
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(8000)) return { skipped: "busy" };
+
+    try {
+      targetIds.forEach(empId => {
+        const emp = empById[empId];
+        if (!emp || !emp.name) return;
+        if (checkedIds.has(empId) || approvedLeaveIds.has(empId)) return;
+
+        const idempKey = `ASSIST_IN_${todayStr}_${empId}`;
+        if (checkIdempotency_(idempKey)) return;
+
+        const attId = "ATT-" + now.getTime();
+        attSheet.appendRow([
+          attId, todayStr, emp.id, displayTime, `${officeLat},${officeLng}`,
+          "", "", "0", "Normal", "MVP", emp.name
+        ]);
+        SpreadsheetApp.flush();
+
+        logToAudit("ATTENDANCE_ASSIST_IN", emp.id, emp.name, `MVP 0 m (Assistant Auto Check-In)`, idempKey);
+        const updatedState = getFullSystemState(emp.id, emp.name, emp.chatId, currentMonth, true);
+        const attPayload = { emp_id: emp.id, emp_name: emp.name, type: "Check In", lat: officeLat, lng: officeLng };
+        broadcastAttendanceToTelegramGroup_(attPayload, "MVP", 0, "Normal", displayTime, updatedState, settings);
+        if (emp.chatId && getBotToken()) {
+          const mvpAmt = parseNonNegativeSetting_(settings.REWARD_MVP_PER_DAY, 1000);
+          const msg = `🤖 <b>Assistant Check-In မှတ်တမ်းတင်ပြီးပါပြီ (MVP)</b>\n` +
+            `<blockquote>👤 <b>ဝန်ထမ်း:</b> ${escapeHtmlText_(emp.name)} (<code>${escapeHtmlText_(emp.id)}</code>)\n` +
+            `⏰ <b>အချိန်:</b> <code>${escapeHtmlText_(displayTime)}</code> • <b>★ MVP</b> (+${mvpAmt.toLocaleString()} MMK)\n` +
+            `📍 <b>တည်နေရာ:</b> <code>0 m</code> (HQ Office • Assistant Auto Check-In)</blockquote>\n` +
+            `<i>— G.B.F. HR Assistant Operations</i>`;
+          sendTelegramHTML(emp.chatId, msg, buildPrivatePortalKeyboard_(emp.chatId, {
+            rowButtons: [
+              { text: "📍 ယနေ့ရုံးတက်", callback_data: "CMD_CHECKIN" },
+              { text: "🏆 အမှတ် & ဆုကြေး", callback_data: "CMD_MYKPI" }
+            ]
+          }));
+        }
+        recordIdempotency_(idempKey, { success: true, message: "Assistant Check-In Recorded" });
+        processed.push(emp.id);
+      });
+    } finally {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+
+    return { ok: true, checkedInIds: processed };
+  } catch (e) {
+    console.error("Assistant Check-In Error:", e);
+    return { ok: false, error: e.message };
+  }
+}
+
+/**
+ * 🔔 Sends 6 individual Private Bot Check-In Reminders every 30 min from 07:00 AM to 09:30 AM (Mon–Sat)
+ * ONLY to active employees who have NOT checked in yet and are NOT on Approved Leave.
+ */
+function runMorningCheckInReminders(forceRun, nowOverride) {
+  try {
+    const now = nowOverride instanceof Date ? nowOverride : new Date();
+    const clk = getYangonClockParts_(now);
+    const isForced = forceRun === true;
+    if (!isForced && (clk.isSunday || isSundayInYangon_(now))) return { skipped: "sunday" };
+
+    // 6 half-hour slots: 07:00 (#1), 07:30 (#2), 08:00 (#3), 08:30 (#4), 09:00 (#5), 09:30 (#6)
+    let slotIdx = -1;
+    if (isForced) {
+      slotIdx = 0;
+    } else {
+      if (clk.ygnMin < 420 || clk.ygnMin > 584) return { skipped: "outside_window" };
+      slotIdx = Math.floor((clk.ygnMin - 420) / 30);
+      if (slotIdx < 0 || slotIdx > 5) return { skipped: "outside_window" };
+    }
+
+    const settings = getSettings();
+    if (String(settings.MORNING_REMINDER_ENABLED || "YES").toUpperCase() === "NO") return { skipped: "disabled" };
+    if (!getBotToken()) return { skipped: "missing_token" };
+
+    const todayStr = Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+    const slotKey = `MORNING_REMIND_SLOT_${todayStr}_${slotIdx}`;
+    const cache = CacheService.getScriptCache();
+    const props = PropertiesService.getScriptProperties();
+    if (!isForced && (cache.get(slotKey) || props.getProperty("MORNING_REMIND_LAST_SLOT") === slotKey)) {
+      return { skipped: "already_sent_slot", slot: slotIdx + 1 };
+    }
+
+    const currentMonth = todayStr.slice(0, 7);
+    const st = getFullSystemState("__GROUP_VIEWER__", "Reminder", null, currentMonth);
+    const sys = (st && st.system) ? st.system : {};
+    const pendingList = sys.today_pending_list || [];
+    if (pendingList.length === 0) {
+      if (!isForced) {
+        cache.put(slotKey, "1", 21600);
+        props.setProperty("MORNING_REMIND_LAST_SLOT", slotKey);
+      }
+      return { ok: true, slot: slotIdx + 1, sent: 0, allCheckedIn: true };
+    }
+
+    const empSheet = getGBFSpreadsheet_().getSheetByName("HR_Employees");
+    const chatByEmpId = {};
+    if (empSheet && empSheet.getLastRow() > 1) {
+      const empRows = empSheet.getDataRange().getValues();
+      for (let i = 1; i < empRows.length; i++) {
+        const id = String(empRows[i][1] || "").trim();
+        const chatId = sanitizeTelegramChatId_(empRows[i][0]);
+        const status = String(empRows[i][7] || "Active").trim().toLowerCase();
+        if (id && chatId && status !== "inactive") chatByEmpId[id] = chatId;
+      }
+    }
+
+    const slotTimes = ["07:00 AM", "07:30 AM", "08:00 AM", "08:30 AM", "09:00 AM", "09:30 AM"];
+    const slotTimeLabel = slotTimes[slotIdx] || Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "hh:mm a");
+    const mvpAmt = parseNonNegativeSetting_(settings.REWARD_MVP_PER_DAY, 1000).toLocaleString();
+    const urgencyNote = slotIdx <= 3
+      ? `★ <b>09:00 AM မတိုင်မီ</b> Check-In ဝင်ပါက နေ့စဉ် <b>MVP (+${mvpAmt} MMK)</b> ရရှိပါမည်။`
+      : (slotIdx === 4
+        ? `● <b>09:15 AM မတိုင်မီ</b> Check-In ဝင်ပါက <b>အချိန်မှန် (On-Time)</b> အဖြစ် မှတ်တမ်းဝင်ပါမည်။`
+        : `○ <b>နောက်ဆုံး သတိပေးချက်:</b> ယနေ့ ရုံးတက် Check-In ဝင်ရန် သို့မဟုတ် ခွင့်တိုင်ရန် မမေ့ပါနှင့်။`);
+
+    let sentCount = 0;
+    pendingList.forEach(p => {
+      const chatId = chatByEmpId[String(p.id).trim()];
+      if (!chatId) return;
+      const msg = `🔔 <b><u>ရုံးတက် Check-In သတိပေးချက်</u></b> <i>(${slotTimeLabel} • ${slotIdx + 1}/6)</i>\n` +
+        `<blockquote>မင်္ဂလာပါ <b>${escapeHtmlText_(p.name)}</b> ခင်ဗျာ —\n` +
+        `ယနေ့ (<code>${escapeHtmlText_(todayStr)}</code>) အတွက် Check-In မဝင်ရသေးပါ။\n` +
+        `${urgencyNote}</blockquote>\n` +
+        `👇 <i>အောက်ပါခလုတ်ကို နှိပ်၍ Check-In ဝင်ပေးပါ (ဝင်ပြီးပါက ထပ်မံသတိပေးတော့မည် မဟုတ်ပါ)</i>`;
+      const res = sendTelegramHTML(chatId, msg, buildPrivatePortalKeyboard_(chatId, {
+        miniAppLabel: "📍 App တွင် Check-In ဝင်ရန်",
+        rowButtons: [{ text: "📍 ယနေ့ရုံးတက်", callback_data: "CMD_CHECKIN" }]
+      }));
+      if (res && res.ok) sentCount++;
+    });
+
+    if (!isForced) {
+      cache.put(slotKey, "1", 21600);
+      props.setProperty("MORNING_REMIND_LAST_SLOT", slotKey);
+    }
+    return { ok: true, slot: slotIdx + 1, pending: pendingList.length, sent: sentCount };
+  } catch (e) {
+    console.error("Morning Reminder Error:", e);
+    return { ok: false, error: e.message };
+  }
+}
+
+/**
+ * ⏱️ Lightweight 5-minute morning dispatcher: exits in ~15ms outside 06:58–09:45 Yangon or on Sundays.
+ * Runs Assistant Check-In (08:55–09:00 AM MVP) BEFORE the 09:00 AM reminder wave so assisted staff aren't reminded.
+ */
+function runMorningReminderAndAssistTick() {
+  const now = new Date();
+  const clk = getYangonClockParts_(now);
+  if (clk.isSunday || isSundayInYangon_(now)) return { skipped: "sunday" };
+  if (clk.ygnMin < 418 || clk.ygnMin > 584) return { skipped: "outside_window" };
+
+  const assistRes = (clk.ygnMin >= 534 && clk.ygnMin <= 540)
+    ? runAssistantCheckInCheck(false, now)
+    : { skipped: "not_assist_window" };
+  const remindRes = (clk.ygnMin >= 420 && clk.ygnMin <= 584)
+    ? runMorningCheckInReminders(false, now)
+    : { skipped: "not_remind_window" };
+  return { ok: true, assist: assistRes, reminder: remindRes };
+}
+
+/**
+ * Installs idempotent Apps Script time triggers:
+ * 1) 09:20 AM Morning Group Digest
+ * 2) 06:15 PM Evening Group Digest
+ * 3) 5-min Morning Automation Tick (6x 30-min private reminders 07:00–09:30 + 08:55–09:00 MVP Assistant Check-In)
  */
 function installGroupDigestTriggers() {
-  const targetFns = new Set(["runMorningAttendanceDigest", "runEveningAttendanceDigest"]);
+  const targetFns = new Set([
+    "runMorningAttendanceDigest",
+    "runEveningAttendanceDigest",
+    "runMorningReminderAndAssistTick"
+  ]);
   ScriptApp.getProjectTriggers().forEach(t => {
     if (targetFns.has(t.getHandlerFunction())) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger("runMorningAttendanceDigest").timeBased().everyDays(1).atHour(9).nearMinute(20).create();
   ScriptApp.newTrigger("runEveningAttendanceDigest").timeBased().everyDays(1).atHour(18).nearMinute(15).create();
-  Logger.log("⏰ Installed daily 09:20 AM & 06:15 PM Group Digest triggers.");
-  return { success: true };
+  ScriptApp.newTrigger("runMorningReminderAndAssistTick").timeBased().everyMinutes(5).create();
+  Logger.log("⏰ Installed daily 09:20 AM & 06:15 PM Group Digest + 5-min Morning Reminder/Assist triggers.");
+  return {
+    success: true,
+    triggers: ["runMorningAttendanceDigest (09:20)", "runEveningAttendanceDigest (18:15)", "runMorningReminderAndAssistTick (every 5m: 07:00–09:30 reminders & 08:55–09:00 assist)"]
+  };
 }
