@@ -6,7 +6,7 @@
 
 ## 1. Current Version & Modular Architecture Overview
 
-- **Active Version:** `v9.6.4 Production LTS` (Live GAS Deployment `@56`, Git `main` baseline `deac19c`)
+- **Active Version:** `v9.6.5 Production LTS` (Live GAS Deployment `@57`)
 - **Platform & Runtime (`src/appsscript.json`):** Google Apps Script **V8**, Timezone `Asia/Yangon` (`GMT+6:30`), Stackdriver exception logging, Web App `executeAs: USER_DEPLOYING`, `access: ANYONE_ANONYMOUS`, Enabled Advanced Services: **Drive v3**, **Sheets v4**.
 - **Production Identifiers (`src/Config.gs`):**
   - Spreadsheet ID: `1J13zp0CF3Pogq3ijRMWPl0fJNFliNjzzHsXUU_6VEyw`
@@ -137,7 +137,7 @@ Defined authoritatively in `GBF_DB_SCHEMA` (`src/Config.gs`) and normalized by `
   - `all_group_chats` & `all_chat_administrators`: `/board`, `/teams` only (strictly authorized for `TELEGRAM_GROUP_CHAT_ID`).
 - **Bottom-Left Menu Button:** `📱 HR ဖွင့်ရန်` (`setPersonalMenuButton_` → signed Mini App URL).
 - **Permanent Burmese Reply Keyboard (`buildBurmeseReplyKeyboard_`):** Sent on private `/start` with 1-tap `web_app` button + 6 Burmese shortcut buttons (`📍 ယနေ့ရုံးတက်`, `🏆 အမှတ် & ဆုကြေး`, `💳 လစာကြိုထုတ်ခွင့်`, `🧾 ယခုလ လစာစလစ်`, `🤖 HR-AI ကို မေးရန်`, `🏠 ပင်မစာမျက်နှာ`), parsed by `resolveBurmeseBotShortcut_()`.
-- **Zero-Clutter Group Anti-Spam:** Ignores commands addressed to other bots (`/cmd@OtherBot`); auto-deletes private commands in Group (including public `/link PIN`), replies silently via DM-first, and falls back to 1 auto-replacing single-slot notice (`replaceSingleSlotGroupMessage_`). `/board` & `/teams` auto-delete trigger messages and replace single-slot cards; Check-In/Out updates one daily `LIVE_EDIT` board; scheduled digests run at `09:20 AM` & `06:15 PM` Mon–Sat (`installGroupDigestTriggers`).
+- **Zero-Clutter Group Anti-Spam & Executive Option B HTML Cards:** Ignores commands addressed to other bots (`/cmd@OtherBot`); auto-deletes private commands in Group (including public `/link PIN`), replies silently via DM-first, and falls back to 1 auto-replacing single-slot notice (`replaceSingleSlotGroupMessage_`). All 5 Group cards (`G.B.F. ENTERPRISE ATTENDANCE`, `PENDING & LEAVE STATUS`, `FIELD TEAMS ROSTER`, `MORNING ROLL-CALL`, `END-OF-DAY SUMMARY`) use rich Telegram HTML (`<b><u>`, `<i>`, `<code>`, `<blockquote>`, clickable `<a href="...">km (Map ↗)</a>`), minimalist font-height micro-marks (`GBF_GRP_MARKS`: `★`, `●`, `○`, `✓`, `◷`, `▪`), Myanmar weekday labels (`formatMyanmarWeekday_`), Burmese leave types (`formatLeaveTypeMm_`), and strict `ignoreSunday !== true` Sunday trigger suppression (immune to GAS trigger event objects). `/board` & `/teams` auto-delete trigger messages and replace single-slot cards; Check-In/Out updates one daily `LIVE_EDIT` board; scheduled digests run at `09:20 AM` & `06:15 PM` Mon–Sat (`installGroupDigestTriggers`).
 
 ---
 

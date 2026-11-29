@@ -915,11 +915,12 @@ test('Test 9: Telegram Group Live Board, Topic Thread, Scoped Menus, In-Place Pr
   context.handleCallbackQuery({ id: 'cb-grp-t', data: 'CMD_GRP_TEAMS', message: { chat: { id: -1003886390064, type: 'supergroup' }, message_id: 701 } });
   const grpTeamText = editedMessages.at(-1).text;
   assert.ok(
-    grpTeamText.includes('Team 1 (Alpha)') &&
+    grpTeamText.includes('G.B.F. FIELD TEAMS ROSTER') &&
+    grpTeamText.includes('<u><b>Team 1 (Alpha)</b></u>') &&
     !grpTeamText.includes('[<code>Active</code>]') &&
-    grpTeamText.includes('👑 <b>Ko La Min Thar</b> (Lead)') &&
-    grpTeamText.includes('☑️ Ko Myo Thant Zaw') &&
-    grpTeamText.includes('🕒 Staff Four') &&
+    grpTeamText.includes('★ <b>Ko La Min Thar</b> <i>(Lead)</i>') &&
+    grpTeamText.includes('✓ Ko Myo Thant Zaw') &&
+    grpTeamText.includes('◷ Staff Four') &&
     (grpTeamText.match(/<blockquote>/g) || []).length === (grpTeamText.match(/<\/blockquote>/g) || []).length
   );
 
@@ -959,13 +960,20 @@ test('Test 9: Telegram Group Live Board, Topic Thread, Scoped Menus, In-Place Pr
   assert.ok(!editedMessages.at(-1).text.includes('SpoofedBoss'));
   assert.deepEqual(editedMessages.at(-1).reply_markup, { inline_keyboard: [] });
 
-  // 7. Scheduled Morning & Evening Group Digests post with thread_id & Group buttons
+  // 7. Scheduled Morning & Evening Group Digests post with thread_id, Executive HTML & skip Sunday even when GAS passes trigger event object
   const am = context.runMorningAttendanceDigest(true);
   assert.equal(am.ok, true);
-  assert.ok(sentMessages.at(-1).text.includes('09:20 AM Daily Roll-Call Digest') && sentMessages.at(-1).message_thread_id === 42);
+  assert.ok(sentMessages.at(-1).text.includes('G.B.F. MORNING ROLL-CALL (09:20 AM)') && sentMessages.at(-1).message_thread_id === 42);
   const pm = context.runEveningAttendanceDigest(true);
   assert.equal(pm.ok, true);
-  assert.ok(sentMessages.at(-1).text.includes('06:15 PM End-of-Day Attendance Summary') && sentMessages.at(-1).message_thread_id === 42);
+  assert.ok(sentMessages.at(-1).text.includes('G.B.F. END-OF-DAY SUMMARY (06:15 PM)') && sentMessages.at(-1).message_thread_id === 42);
+
+  // Simulate Sunday (u === '7') with Apps Script trigger event object `{ year: 2026 }` — MUST skip!
+  const origFmt = context.Utilities.formatDate;
+  context.Utilities.formatDate = (d, tz, fmt) => (fmt === 'u' ? '7' : origFmt(d, tz, fmt));
+  assert.equal(context.runMorningAttendanceDigest({ year: 2026, month: 11 }).skipped, 'sunday');
+  assert.equal(context.runEveningAttendanceDigest({ year: 2026, month: 11 }).skipped, 'sunday');
+  context.Utilities.formatDate = origFmt;
 
   // 8. Hardening checks (Auth gate, __GROUP_VIEWER__, initApproverSettings SSOT, 4096-char budget, stale click non-clobbering)
   const viewerState = context.getFullSystemState('__GROUP_VIEWER__', 'GroupViewer', null, '2026-11');

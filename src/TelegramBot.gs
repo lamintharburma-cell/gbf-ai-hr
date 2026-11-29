@@ -19,6 +19,37 @@ const GBF_TG_ICONS = {
   SITE: "📡"
 };
 
+/**
+ * ✨ Minimalist Executive Group Micro-Marks (v9.6.5 — font-height aligned, zero chunky row emoji clutter).
+ */
+const GBF_GRP_MARKS = {
+  MVP: "★",
+  ONTIME: "●",
+  LATE: "○",
+  LEAVE: "✓",
+  PENDING: "◷",
+  CHECKOUT: "▪",
+  DIVIDER: "──────────────────"
+};
+
+function formatMyanmarWeekday_(isoDateStr) {
+  const days = ["တနင်္ဂနွေ", "တနင်္လာ", "အင်္ဂါ", "ဗုဒ္ဓဟူး", "ကြာသပတေး", "သောကြာ", "စနေ"];
+  const m = String(isoDateStr || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const dt = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
+  return days[dt.getUTCDay()] || "";
+}
+
+function formatLeaveTypeMm_(rawType) {
+  const s = String(rawType || "").trim();
+  const l = s.toLowerCase();
+  if (l === "casual") return "ရိုးရိုးခွင့်";
+  if (l === "medical" || l === "sick") return "ဆေးခွင့်";
+  if (l === "emergency") return "အရေးပေါ်ခွင့်";
+  if (l === "annual") return "နှစ်စဉ်ခွင့်";
+  return s || "ခွင့်";
+}
+
 function formatKpiTierBadge_(kpi, mvpDailyAmt) {
   const k = String(kpi || "").trim();
   if (k === "MVP" || k === "Early") {
@@ -1049,6 +1080,8 @@ function isAuthorizedForGroupView_(chatId, isPrivate, settings) {
 function buildGroupBoardCard_(viewTab, updatedState, settings, latestEvent) {
   const sys = (updatedState && updatedState.system) ? updatedState.system : {};
   const todayStr = Utilities.formatDate(new Date(), GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+  const mmDay = formatMyanmarWeekday_(todayStr);
+  const dateLabel = mmDay ? `${todayStr} (${mmDay})` : todayStr;
   const botUsername = getBotUsername_();
   const checkedList = sys.today_checked_in_list || [];
   const leaveList = sys.today_leaves_list || [];
@@ -1057,6 +1090,7 @@ function buildGroupBoardCard_(viewTab, updatedState, settings, latestEvent) {
   const mvpCnt = checkedList.filter(x => x.kpi === "MVP").length;
   const onTimeCnt = checkedList.filter(x => x.kpi === "On-Time").length;
   const lateCnt = checkedList.filter(x => x.kpi === "Late").length;
+  const M = GBF_GRP_MARKS;
 
   let msg = "";
   let latestMapUrl = latestEvent && latestEvent.actorMapUrl ? latestEvent.actorMapUrl : "";
@@ -1065,34 +1099,40 @@ function buildGroupBoardCard_(viewTab, updatedState, settings, latestEvent) {
   }
 
   if (viewTab === "pending") {
-    const pendingItems = pendingList.map((p, idx) => `${idx + 1}. ${GBF_TG_ICONS.PENDING} <b>${escapeHtmlText_(p.name)}</b>`);
-    const lvItems = leaveList.map(lv => `• ${GBF_TG_ICONS.LEAVE} <b>${escapeHtmlText_(lv.name)}</b> — ${escapeHtmlText_(lv.type)} (${lv.status === "Approved" ? `${GBF_TG_ICONS.ONTIME} Approved` : `${GBF_TG_ICONS.PENDING} Pending`})`);
+    const pendingItems = pendingList.map((p, idx) => `${idx + 1}. <b>${escapeHtmlText_(p.name)}</b>`);
+    const lvItems = leaveList.map(lv => {
+      const lvLabel = escapeHtmlText_(formatLeaveTypeMm_(lv.type));
+      const stText = lv.status === "Approved" ? `<b>${M.LEAVE} အတည်ပြုပြီး</b>` : `<i>${M.PENDING} စောင့်ဆိုင်းဆဲ</i>`;
+      return `• <b>${escapeHtmlText_(lv.name)}</b> — <i>${lvLabel}</i> (${stText})`;
+    });
     const lvSection = lvItems.length > 0
-      ? `\n\n${GBF_TG_ICONS.LEAVE} <b>ယနေ့ ခွင့်တိုင်ကြားထားသူများ (${leaveList.length} ဦး):</b>\n${lvItems.join("\n")}`
+      ? `\n${M.DIVIDER}\n<u><b>${M.LEAVE} ယနေ့ ခွင့်တိုင်ကြားထားသူများ (${leaveList.length} ဦး)</b></u>\n${lvItems.join("\n")}`
       : "";
-    const header = `${GBF_TG_ICONS.PENDING} <b>G.B.F. မဝင်ရသေးသူနှင့် ခွင့်စာရင်း (${todayStr})</b>\n` +
-      `${GBF_TG_ICONS.ONTIME} <b>တက်:</b> ${checkedList.length}/${totalEmp} ဦး  •  ${GBF_TG_ICONS.LEAVE} <b>ခွင့်:</b> ${leaveList.length}  •  ${GBF_TG_ICONS.PENDING} <b>ကျန်:</b> ${pendingList.length}\n` +
-      `<blockquote><b>${GBF_TG_ICONS.PENDING} မဝင်ရသေးသူ (${pendingList.length} ဦး):</b>\n`;
+    const header = `<b><u>G.B.F. PENDING &amp; LEAVE STATUS</u></b>\n` +
+      `<i>ရက်စွဲ: ${escapeHtmlText_(dateLabel)}</i>\n\n` +
+      `<b>တက်ရောက်:</b> <code>${checkedList.length}/${totalEmp} ဦး</code>  |  <b>${M.LEAVE} ခွင့်:</b> <code>${leaveList.length}</code>  |  <b>${M.PENDING} ကျန်:</b> <code>${pendingList.length}</code>\n` +
+      `${M.DIVIDER}\n` +
+      `<u><b>${M.PENDING} မဝင်ရသေးသူများ (${pendingList.length} ဦး)</b></u>\n`;
     if (pendingItems.length === 0) {
-      const donePrefix = `${header}🎉 <i>ဝန်ထမ်းအားလုံး ရုံးတက်/ခွင့် စာရင်းဝင်ပြီး ဖြစ်ပါသည်။</i>`;
+      const donePrefix = `${header}<i>ဝန်ထမ်းအားလုံး ရုံးတက်/ခွင့် စာရင်းဝင်ပြီး ဖြစ်ပါသည်။</i>`;
       if (lvItems.length === 0) {
-        msg = `${donePrefix}</blockquote>`;
+        msg = donePrefix;
       } else {
         msg = fitLinesWithinBudget_(
-          `${donePrefix}\n\n${GBF_TG_ICONS.LEAVE} <b>ယနေ့ ခွင့်တိုင်ကြားထားသူများ (${leaveList.length} ဦး):</b>\n`,
+          `${donePrefix}\n${M.DIVIDER}\n<u><b>${M.LEAVE} ယနေ့ ခွင့်တိုင်ကြားထားသူများ (${leaveList.length} ဦး)</b></u>\n`,
           lvItems,
-          `</blockquote>`,
+          "",
           "\n",
           rem => `\n<i>... နှင့် အခြား ${rem} ဦး (Mini App တွင် အပြည့်အစုံ ကြည့်ပါ)</i>`,
           3750
         );
       }
     } else {
-      const lvTail = lvSection.length <= 700 ? lvSection : `\n\n${GBF_TG_ICONS.LEAVE} <b>ယနေ့ ခွင့်:</b> ${leaveList.length} ဦး (Mini App တွင် ကြည့်ပါ)`;
+      const lvTail = lvSection.length <= 700 ? lvSection : `\n${M.DIVIDER}\n<b>${M.LEAVE} ယနေ့ ခွင့်:</b> <code>${leaveList.length} ဦး</code> <i>(Mini App တွင် ကြည့်ပါ)</i>`;
       msg = fitLinesWithinBudget_(
         header,
         pendingItems,
-        `${lvTail}</blockquote>`,
+        lvTail,
         "\n",
         rem => `\n<i>... နှင့် အခြား ${rem} ဦး (Mini App တွင် အပြည့်အစုံ ကြည့်ပါ)</i>`,
         3750
@@ -1102,46 +1142,64 @@ function buildGroupBoardCard_(viewTab, updatedState, settings, latestEvent) {
     const teamSheet = getGBFSpreadsheet_().getSheetByName("Daily_Teams");
     msg = buildConsolidatedTeamsGroupMessage_(teamSheet, todayStr, "", "", [], updatedState);
   } else {
-    let highlightBlock = `📡 <b>Live Attendance Snapshot</b> • ရုံးတက်/ရုံးဆင်း အချိန်နှင့်တစ်ပြေးညီ မှတ်တမ်း`;
+    let highlightBlock = `<u><b>နောက်ဆုံး မှတ်တမ်း</b></u>\n<i>ရုံးတက်/ရုံးဆင်း အချိန်နှင့်တစ်ပြေးညီ မှတ်တမ်း</i>`;
     if (latestEvent) {
       const safeActor = escapeHtmlText_(latestEvent.actorName);
-      const actionHeader = latestEvent.actionType === "Check In"
-        ? `✅ <b>${safeActor}</b> — ${escapeHtmlText_(latestEvent.displayTime)} • <b>${latestEvent.kpiLabel}</b>`
-        : `${GBF_TG_ICONS.CHECKOUT} <b>${safeActor}</b> (Check-Out) — ${escapeHtmlText_(latestEvent.displayTime)}${latestEvent.workedDuration ? `\n⏱️ <b>အလုပ်ချိန်:</b> <code>${escapeHtmlText_(latestEvent.workedDuration)}</code>` : ""}`;
-      const mapInline = latestEvent.actorMapUrl ? ` • <a href="${latestEvent.actorMapUrl}">🗺️ Map</a>` : "";
-      highlightBlock = `${actionHeader}\n📏 <b>တည်နေရာ:</b> <code>${escapeHtmlText_(latestEvent.distText)}</code> (${latestEvent.zoneTag})${mapInline}`;
+      const evMark = latestEvent.actionType === "Check Out"
+        ? M.CHECKOUT
+        : (String(latestEvent.kpiLabel || "").includes("MVP") ? M.MVP : (String(latestEvent.kpiLabel || "").includes("ကျ") ? M.LATE : M.ONTIME));
+      const locHtml = latestEvent.actorMapUrl
+        ? `<a href="${latestEvent.actorMapUrl}">${escapeHtmlText_(latestEvent.distText)} (Map ↗)</a>`
+        : `<code>${escapeHtmlText_(latestEvent.distText)}</code>`;
+      const actionMeta = latestEvent.actionType === "Check Out"
+        ? `<code>${escapeHtmlText_(latestEvent.displayTime)}</code> <i>(Check-Out${latestEvent.workedDuration ? ` • ${escapeHtmlText_(latestEvent.workedDuration)}` : ""})</i>  •  ${locHtml}`
+        : `<code>${escapeHtmlText_(latestEvent.displayTime)}</code>  •  ${locHtml}`;
+      highlightBlock = `<u><b>နောက်ဆုံး မှတ်တမ်း</b></u>\n${evMark} <b>${safeActor}</b>\n    ${actionMeta}`;
+    } else if (checkedList.length > 0) {
+      const lastEmp = checkedList[checkedList.length - 1];
+      const lMark = lastEmp.kpi === "MVP" ? M.MVP : (lastEmp.kpi === "Late" ? M.LATE : M.ONTIME);
+      const lLoc = lastEmp.map_url
+        ? `<a href="${lastEmp.map_url}">${escapeHtmlText_(lastEmp.distance_text)} (Map ↗)</a>`
+        : `<code>${escapeHtmlText_(lastEmp.distance_text)}</code>`;
+      const lTime = lastEmp.out_time ? `${escapeHtmlText_(lastEmp.time)} ➔ ${escapeHtmlText_(lastEmp.out_time)}` : escapeHtmlText_(lastEmp.time);
+      highlightBlock = `<u><b>နောက်ဆုံး မှတ်တမ်း</b></u>\n${lMark} <b>${escapeHtmlText_(lastEmp.name)}</b>\n    <code>${lTime}</code>  •  ${lLoc}`;
     }
 
-    const head = `📅 <b>${todayStr} (ယနေ့) Company Attendance • ${checkedList.length}/${totalEmp} ဦး</b>\n` +
-      `${GBF_TG_ICONS.MVP} MVP ${mvpCnt}  •  ${GBF_TG_ICONS.ONTIME} မှန် ${onTimeCnt}  •  ${GBF_TG_ICONS.LATE} ကျ ${lateCnt}  •  ${GBF_TG_ICONS.LEAVE} ${leaveList.length}  •  ${GBF_TG_ICONS.PENDING} ${pendingList.length}\n` +
+    const head = `<b><u>G.B.F. ENTERPRISE ATTENDANCE</u></b>\n` +
+      `<i>ရက်စွဲ: ${escapeHtmlText_(dateLabel)}</i>\n\n` +
+      `<b>တက်ရောက်သူ:</b> <code>${checkedList.length} / ${totalEmp} ဦး</code>\n` +
+      `<b>${M.MVP} MVP</b> (<code>${mvpCnt}</code>)  |  <b>${M.ONTIME} မှန်</b> (<code>${onTimeCnt}</code>)  |  <b>${M.LATE} ကျ</b> (<code>${lateCnt}</code>)  |  <b>${M.LEAVE} ခွင့်</b> (<code>${leaveList.length}</code>)  |  <b>${M.PENDING} ကျန်</b> (<code>${pendingList.length}</code>)\n` +
       `<blockquote>${highlightBlock}</blockquote>\n` +
-      `🏆 <b>ယနေ့ ဝင်ရောက်ပြီးသူများ (Arrival Order):</b>\n`;
+      `<u><b>ဝင်ရောက်ပြီးသူများ</b></u> <i>(Arrival Order)</i>\n\n`;
 
     const checkedLines = checkedList.map((emp, idx) => {
-      const kBadge = emp.kpi === "MVP" ? GBF_TG_ICONS.MVP : (emp.kpi === "Late" ? GBF_TG_ICONS.LATE : GBF_TG_ICONS.ONTIME);
-      const zIcon = emp.loc_status === "HQ_Zone" ? GBF_TG_ICONS.HQ : GBF_TG_ICONS.SITE;
-      const mapAnchor = emp.map_url ? ` • <a href="${emp.map_url}">🗺️ Map</a>` : "";
-      const durBadge = emp.out_time ? computeWorkedDurationText_(emp.time, emp.out_time) : "";
-      const outTag = emp.out_time ? ` ➔ <code>${escapeHtmlText_(emp.out_time)}</code>${durBadge ? ` (${escapeHtmlText_(durBadge)})` : ""}` : "";
-      return `${idx + 1}. ${kBadge} <b>${escapeHtmlText_(emp.name)}</b> — <code>${escapeHtmlText_(emp.time)}</code>${outTag} • ${zIcon} <code>${escapeHtmlText_(emp.distance_text)}</code>${mapAnchor}`;
+      const kMark = emp.kpi === "MVP" ? M.MVP : (emp.kpi === "Late" ? M.LATE : M.ONTIME);
+      const timeSpan = emp.out_time
+        ? `${escapeHtmlText_(emp.time)} ➔ ${escapeHtmlText_(emp.out_time)}`
+        : escapeHtmlText_(emp.time);
+      const locLink = emp.map_url
+        ? `<a href="${emp.map_url}">${escapeHtmlText_(emp.distance_text)} (Map ↗)</a>`
+        : `<code>${escapeHtmlText_(emp.distance_text)}</code>`;
+      return `${idx + 1}. ${kMark} <b>${escapeHtmlText_(emp.name)}</b>\n    <code>${timeSpan}</code>  •  ${locLink}`;
     });
 
     let footerSections = "";
     if (leaveList.length > 0) {
-      const lvPreview = leaveList.slice(0, 12).map(lv => {
-        const stIcon = lv.status === "Approved" ? `${GBF_TG_ICONS.ONTIME} Approved` : `${GBF_TG_ICONS.PENDING} Pending`;
-        return `• ${GBF_TG_ICONS.LEAVE} <b>${escapeHtmlText_(lv.name)}</b> — ${escapeHtmlText_(lv.type)} (${stIcon})`;
+      const lvPreview = leaveList.slice(0, 10).map(lv => {
+        const lvLabel = escapeHtmlText_(formatLeaveTypeMm_(lv.type));
+        const stText = lv.status === "Approved" ? `<b>${M.LEAVE} အတည်ပြုပြီး</b>` : `<i>${M.PENDING} စောင့်ဆိုင်းဆဲ</i>`;
+        return `• <b>${escapeHtmlText_(lv.name)}</b> — <i>${lvLabel}</i> (${stText})`;
       }).join("\n");
-      const lvMore = leaveList.length > 12 ? `\n• <i>+${leaveList.length - 12} ဦး (Pending tab တွင် ကြည့်ပါ)</i>` : "";
-      footerSections += `\n\n${GBF_TG_ICONS.LEAVE} <b>ယနေ့ ခွင့်တိုင်ကြားထားသူများ (${leaveList.length} ဦး):</b>\n${lvPreview}${lvMore}`;
+      const lvMore = leaveList.length > 10 ? `\n• <i>+${leaveList.length - 10} ဦး (မဝင်သေး ခလုတ်တွင် ကြည့်ပါ)</i>` : "";
+      footerSections += `\n${M.DIVIDER}\n<u><b>${M.LEAVE} ယနေ့ ခွင့်တိုင်ကြားထားသူများ (${leaveList.length} ဦး)</b></u>\n${lvPreview}${lvMore}`;
     }
 
     if (pendingList.length > 0) {
       const previewNames = pendingList.slice(0, 5).map(p => escapeHtmlText_(p.name)).join(", ");
-      const moreCount = pendingList.length > 5 ? ` +${pendingList.length - 5} ဦး (Pending နှိပ်ကြည့်ပါ)` : "";
-      footerSections += `\n\n${GBF_TG_ICONS.PENDING} <b>မဝင်ရသေးသူ (${pendingList.length} ဦး):</b> ${previewNames}${moreCount}`;
+      const moreCount = pendingList.length > 5 ? ` +${pendingList.length - 5} ဦး` : "";
+      footerSections += `\n${M.DIVIDER}\n<b>${M.PENDING} မဝင်ရသေးသူ (${pendingList.length} ဦး):</b>\n<i>${previewNames}${moreCount}</i>`;
     } else {
-      footerSections += `\n\n🎉 <b>ဝန်ထမ်းအားလုံး ရုံးတက်/ခွင့် စာရင်းဝင်ပြီးဖြစ်ပါသည်။</b>`;
+      footerSections += `\n${M.DIVIDER}\n<i>ဝန်ထမ်းအားလုံး ရုံးတက်/ခွင့် စာရင်းဝင်ပြီး ဖြစ်ပါသည်။</i>`;
     }
 
     if (checkedLines.length === 0) {
@@ -1988,21 +2046,22 @@ function buildMemberReadinessMap_(todaySystemState) {
   const map = {};
   if (!todaySystemState || !todaySystemState.system) return map;
   const sys = todaySystemState.system;
+  const M = GBF_GRP_MARKS;
   (sys.today_checked_in_list || []).forEach(c => {
     const key = String(c.name || "").trim().toLowerCase();
     if (!key) return;
-    if (c.out_time) map[key] = GBF_TG_ICONS.CHECKOUT;
-    else if (c.kpi === "MVP" || c.kpi === "Early") map[key] = GBF_TG_ICONS.MVP;
-    else if (c.kpi === "Late") map[key] = GBF_TG_ICONS.LATE;
-    else map[key] = GBF_TG_ICONS.ONTIME;
+    if (c.out_time) map[key] = M.CHECKOUT;
+    else if (c.kpi === "MVP" || c.kpi === "Early") map[key] = M.MVP;
+    else if (c.kpi === "Late") map[key] = M.LATE;
+    else map[key] = M.ONTIME;
   });
   (sys.today_leaves_list || []).forEach(lv => {
     const key = String(lv.name || "").trim().toLowerCase();
-    if (key && !map[key]) map[key] = GBF_TG_ICONS.LEAVE;
+    if (key && !map[key]) map[key] = M.LEAVE;
   });
   (sys.today_pending_list || []).forEach(p => {
     const key = String(p.name || "").trim().toLowerCase();
-    if (key && !map[key]) map[key] = GBF_TG_ICONS.PENDING;
+    if (key && !map[key]) map[key] = M.PENDING;
   });
   return map;
 }
@@ -2063,25 +2122,28 @@ function buildConsolidatedTeamsGroupMessage_(teamSheet, fDate, fallbackTeamName,
     });
     const memberLines = [];
     leads.forEach(name => {
-      const rIcon = readinessMap[name.toLowerCase()] || GBF_TG_ICONS.PENDING;
-      memberLines.push(`   ${rIcon} <b>${escapeHtmlText_(name)}</b> (Lead)`);
+      const rIcon = readinessMap[name.toLowerCase()] || GBF_GRP_MARKS.PENDING;
+      memberLines.push(`  ${rIcon} <b>${escapeHtmlText_(name)}</b> <i>(Lead)</i>`);
     });
     techs.forEach(name => {
-      const rIcon = readinessMap[name.toLowerCase()] || GBF_TG_ICONS.PENDING;
-      memberLines.push(`   ${rIcon} ${escapeHtmlText_(name)}`);
+      const rIcon = readinessMap[name.toLowerCase()] || GBF_GRP_MARKS.PENDING;
+      memberLines.push(`  ${rIcon} ${escapeHtmlText_(name)}`);
     });
-    const timeChip = info.createdTime ? ` • <code>${escapeHtmlText_(info.createdTime)}</code>` : "";
-    let block = `<blockquote>👥 <b>${escapeHtmlText_(tName)}</b> • ${parsed.length} ဦး${timeChip}\n` +
+    const timeChip = info.createdTime ? `  •  <code>${escapeHtmlText_(info.createdTime)}</code>` : "";
+    let block = `<blockquote><u><b>${escapeHtmlText_(tName)}</b></u>  •  <code>${parsed.length} ဦး</code>${timeChip}\n` +
       `<i>Project: ${escapeHtmlText_(info.project || "-")}</i>`;
     if (memberLines.length > 0) block += `\n${memberLines.join("\n")}`;
     block += `</blockquote>`;
     teamBlocks.push(block);
   });
 
-  const prefix = `🛡️ <b>အဖွဲ့များ (${escapeHtmlText_(fDate)} • ${teamOrder.length} သင်း • ဖွဲ့စည်းချိန်အလိုက်)</b>\n`;
-  const suffix = `\n— <b>GBF Field Operations Control</b>`;
+  const mmDay = formatMyanmarWeekday_(fDate);
+  const dateLabel = mmDay ? `${fDate} (${mmDay})` : fDate;
+  const prefix = `<b><u>G.B.F. FIELD TEAMS ROSTER</u></b>\n` +
+    `<i>ရက်စွဲ: ${escapeHtmlText_(dateLabel)}  •  စုစုပေါင်း: ${teamOrder.length} ဖွဲ့</i>\n\n`;
+  const suffix = `\n<i>— G.B.F. Field Operations Control</i>`;
   if (teamBlocks.length === 0) {
-    return `${prefix}<blockquote><i>ယနေ့အတွက် Field Team တာဝန်ခွဲဝေမှု မရှိသေးပါ။</i></blockquote>${suffix}`;
+    return `${prefix}<blockquote><i>ယနေ့အတွက် ကွင်းဆင်းအဖွဲ့ တာဝန်ခွဲဝေမှု မရှိသေးပါ။</i></blockquote>${suffix}`;
   }
   return fitLinesWithinBudget_(
     prefix,
@@ -2136,8 +2198,8 @@ function notifyPerformerAndMembersTeam_(data, members, fDate, trustedChatId) {
     targetChats.forEach(cId => {
       sendTelegramHTML(cId, msg, buildPrivatePortalKeyboard_(cId, {
         rowButtons: [
-          { text: "📍 Attendance", callback_data: "CMD_CHECKIN" },
-          { text: "🏆 My KPI", callback_data: "CMD_MYKPI" }
+          { text: "📍 ယနေ့ရုံးတက်", callback_data: "CMD_CHECKIN" },
+          { text: "🏆 အမှတ် & ဆုကြေး", callback_data: "CMD_MYKPI" }
         ]
       }));
     });
@@ -2159,35 +2221,40 @@ function runMorningAttendanceDigest(ignoreSunday) {
     const settings = getSettings();
     if (String(settings.GROUP_DIGEST_ENABLED || "YES").toUpperCase() === "NO") return { skipped: "disabled" };
     const now = new Date();
-    if (!ignoreSunday && isSundayInYangon_(now)) return { skipped: "sunday" };
+    if (ignoreSunday !== true && isSundayInYangon_(now)) return { skipped: "sunday" };
     const groupChatId = String(settings.TELEGRAM_GROUP_CHAT_ID || "").trim();
     if (!groupChatId || !getBotToken()) return { skipped: "missing_config" };
 
     const todayStr = Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+    const mmDay = formatMyanmarWeekday_(todayStr);
+    const dateLabel = mmDay ? `${todayStr} (${mmDay})` : todayStr;
     const currentMonth = todayStr.slice(0, 7);
     const st = getFullSystemState("__GROUP_VIEWER__", "Digest", null, currentMonth);
     const sys = (st && st.system) ? st.system : {};
     const checked = sys.today_checked_in_list || [];
     const leaves = sys.today_leaves_list || [];
     const pending = sys.today_pending_list || [];
+    const M = GBF_GRP_MARKS;
 
     const mvpCnt = checked.filter(x => x.kpi === "MVP").length;
     const onTimeCnt = checked.filter(x => x.kpi === "On-Time").length;
     const lateCnt = checked.filter(x => x.kpi === "Late").length;
-    const head = `⏰ <b>09:20 AM Daily Roll-Call Digest (${todayStr})</b>\n` +
-      `<blockquote>👥 <b>Total Active:</b> ${checked.length}/${sys.total_emp || 0} ဦး\n` +
-      `${GBF_TG_ICONS.MVP} <b>MVP:</b> ${mvpCnt}  •  ${GBF_TG_ICONS.ONTIME} <b>မှန်:</b> ${onTimeCnt}  •  ${GBF_TG_ICONS.LATE} <b>ကျ:</b> ${lateCnt}  •  ${GBF_TG_ICONS.LEAVE} <b>ခွင့်:</b> ${leaves.length}`;
-    const tail = `</blockquote>\n— <b>GBF HR Automated Operations</b>`;
+    const head = `<b><u>G.B.F. MORNING ROLL-CALL (09:20 AM)</u></b>\n` +
+      `<i>ရက်စွဲ: ${escapeHtmlText_(dateLabel)}</i>\n\n` +
+      `<b>တက်ရောက်သူ:</b> <code>${checked.length} / ${sys.total_emp || 0} ဦး</code>\n` +
+      `<b>${M.MVP} MVP</b> (<code>${mvpCnt}</code>)  |  <b>${M.ONTIME} မှန်</b> (<code>${onTimeCnt}</code>)  |  <b>${M.LATE} ကျ</b> (<code>${lateCnt}</code>)  |  <b>${M.LEAVE} ခွင့်</b> (<code>${leaves.length}</code>)\n` +
+      `<blockquote>`;
+    const tail = `</blockquote>\n<i>— G.B.F. HR Automated Operations</i>`;
     const msg = pending.length > 0
       ? fitLinesWithinBudget_(
-          `${head}\n${GBF_TG_ICONS.PENDING} <b>မဝင်ရသေးသူ (${pending.length}):</b> `,
+          `<u><b>${M.PENDING} မဝင်ရသေးသူများ (${pending.length} ဦး)</b></u>\n`.replace(/^/, head),
           pending.map(p => escapeHtmlText_(p.name)),
           tail,
           ", ",
           rem => ` ... +${rem} ဦး`,
           3750
         )
-      : `${head}\n🎉 <b>ဝန်ထမ်းအားလုံး စာရင်းဝင်ပြီး ဖြစ်ပါသည်။</b>${tail}`;
+      : `${head}<b>${M.LEAVE} ဝန်ထမ်းအားလုံး စာရင်းဝင်ပြီး ဖြစ်ပါသည်။</b>${tail}`;
 
     const kb = buildGroupBoardCard_("board", st, settings, null).reply_markup;
     const threadId = resolveGroupThreadId_(groupChatId, settings);
@@ -2204,32 +2271,36 @@ function runEveningAttendanceDigest(ignoreSunday) {
     const settings = getSettings();
     if (String(settings.GROUP_DIGEST_ENABLED || "YES").toUpperCase() === "NO") return { skipped: "disabled" };
     const now = new Date();
-    if (!ignoreSunday && isSundayInYangon_(now)) return { skipped: "sunday" };
+    if (ignoreSunday !== true && isSundayInYangon_(now)) return { skipped: "sunday" };
     const groupChatId = String(settings.TELEGRAM_GROUP_CHAT_ID || "").trim();
     if (!groupChatId || !getBotToken()) return { skipped: "missing_config" };
 
     const todayStr = Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+    const mmDay = formatMyanmarWeekday_(todayStr);
+    const dateLabel = mmDay ? `${todayStr} (${mmDay})` : todayStr;
     const currentMonth = todayStr.slice(0, 7);
     const st = getFullSystemState("__GROUP_VIEWER__", "Digest", null, currentMonth);
     const sys = (st && st.system) ? st.system : {};
     const checked = sys.today_checked_in_list || [];
     const checkedOut = checked.filter(x => Boolean(x.out_time));
     const stillActive = checked.filter(x => !x.out_time);
+    const M = GBF_GRP_MARKS;
 
-    const head = `🏁 <b>06:15 PM End-of-Day Attendance Summary (${todayStr})</b>\n` +
-      `<blockquote>${GBF_TG_ICONS.ONTIME} <b>Checked-In Total:</b> ${checked.length} ဦး\n` +
-      `${GBF_TG_ICONS.CHECKOUT} <b>Checked-Out Complete:</b> ${checkedOut.length} ဦး`;
-    const tail = `</blockquote>\n— <b>GBF HR Automated Operations</b>`;
+    const head = `<b><u>G.B.F. END-OF-DAY SUMMARY (06:15 PM)</u></b>\n` +
+      `<i>ရက်စွဲ: ${escapeHtmlText_(dateLabel)}</i>\n\n` +
+      `<b>${M.ONTIME} ယနေ့ ရုံးတက်သူ:</b> <code>${checked.length} ဦး</code>  |  <b>${M.CHECKOUT} Check-Out ပြီး:</b> <code>${checkedOut.length} ဦး</code>\n` +
+      `<blockquote>`;
+    const tail = `</blockquote>\n<i>— G.B.F. HR Automated Operations</i>`;
     const msg = stillActive.length > 0
       ? fitLinesWithinBudget_(
-          `${head}\n🔔 <b>Check-Out မလုပ်ရသေးသူ (${stillActive.length}):</b> `,
+          `${head}<u><b>${M.PENDING} Check-Out မနှိပ်ရသေးသူ (${stillActive.length} ဦး)</b></u>\n`,
           stillActive.map(s => escapeHtmlText_(s.name)),
           tail,
           ", ",
           rem => ` ... +${rem} ဦး`,
           3750
         )
-      : `${head}\n✅ <b>ရုံးတက်သူအားလုံး Check-Out စာရင်းသွင်းပြီး ဖြစ်ပါသည်။</b>${tail}`;
+      : `${head}<b>${M.LEAVE} ရုံးတက်သူအားလုံး Check-Out စာရင်းသွင်းပြီး ဖြစ်ပါသည်။</b>${tail}`;
 
     const kb = buildGroupBoardCard_("board", st, settings, null).reply_markup;
     const threadId = resolveGroupThreadId_(groupChatId, settings);

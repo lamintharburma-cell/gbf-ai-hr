@@ -20,6 +20,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) with GAS
 
 ---
 
+## [v9.6.5 Production LTS] — 2026-11-29 (`@57`)
+### Changed
+- **Executive Option B Group HTML Cards (`TelegramBot.gs`):** Standardized all 5 Telegram Group cards (`G.B.F. ENTERPRISE ATTENDANCE`, `G.B.F. PENDING & LEAVE STATUS`, `G.B.F. FIELD TEAMS ROSTER`, `G.B.F. MORNING ROLL-CALL`, `G.B.F. END-OF-DAY SUMMARY`) with airy 2-line rows, rich native Telegram HTML typography (`<b><u>`, `<i>`, `<code>`, `<blockquote>`), minimalist font-height micro-marks (`GBF_GRP_MARKS`: `★`, `●`, `○`, `✓`, `◷`, `▪`), hyperlinked `<a href="...">11.80 km (Map ↗)</a>` distance links, Myanmar weekday headers (`formatMyanmarWeekday_`), and Burmese leave-type translations (`formatLeaveTypeMm_`).
+- Localized the final remaining English inline buttons in `notifyPerformerAndMembersTeam_` (`📍 ယနေ့ရုံးတက်`, `🏆 အမှတ် & ဆုကြေး`).
+
+### Fixed
+- **Sunday Group Digest Trigger Bug (`TelegramBot.gs`):** Changed `if (!ignoreSunday && isSundayInYangon_(now))` to strict `if (ignoreSunday !== true && isSundayInYangon_(now))` in `runMorningAttendanceDigest` and `runEveningAttendanceDigest` so Apps Script's time-trigger event object no longer bypasses Sunday suppression.
+
+---
+
 ## [v9.6.4 Production LTS] — 2026-11-28 (`@56`, `deac19c`)
 ### Added
 - **Permanent 100% Burmese Reply Keyboard (`buildBurmeseReplyKeyboard_`)** in Private Bot Chat (`📱 GBF HR App ဖွင့်ရန်` Web App button + 6 Burmese quick action keys) so junior technicians never need to read English slash commands.
