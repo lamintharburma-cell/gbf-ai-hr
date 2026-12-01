@@ -2090,11 +2090,13 @@
                     <form id="form-team" onsubmit="event.preventDefault(); submitTeam();" class="space-y-3.5">
                         <div>
                             <label for="tm-name" class="text-[10px] font-extrabold text-on-surface-variant dark:text-slate-200 uppercase block mb-1">အဖွဲ့အမည်</label>
-                            <select id="tm-name" required class="w-full p-3.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 font-bold text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:focus-visible:ring-emerald-400">
+                            <select id="tm-name" required onchange="syncTeamFormGuard(false)" class="w-full p-3.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 font-bold text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:focus-visible:ring-emerald-400">
                                 <option value="Team 1 (Alpha)">Team 1 (Alpha)</option>
                                 <option value="Team 2 (Beta)">Team 2 (Beta)</option>
                                 <option value="Team 3 (Charlie)">Team 3 (Charlie)</option>
+                                <option value="Team 4 (Delta)">Team 4 (Delta)</option>
                             </select>
+                            <div id="tm-duplicate-warning" class="hidden mt-2 rounded-xl px-3 py-2 text-[10px] font-bold leading-relaxed mm-text"></div>
                         </div>
                         <div>
                             <label for="tm-project" class="text-[10px] font-extrabold text-on-surface-variant dark:text-slate-200 uppercase block mb-1">ပရောဂျက်</label>
@@ -4268,6 +4270,7 @@
                     ? d.system.eligible_members.map(emp => `<label class="flex items-center gap-3 p-2.5 bg-white dark:bg-slate-900 rounded-xl cursor-pointer"><input type="checkbox" name="tm-member" value="${escapeHtml(emp.name)}|${escapeHtml(emp.role)}" class="w-4 h-4 accent-primary rounded"><span class="text-[10.5px] font-bold">${escapeHtml(emp.name)} (${escapeHtml(emp.role)})</span></label>`).join('')
                     : `<p class="text-[10px] text-slate-600 dark:text-slate-300 text-center py-3">ယနေ့ အဖွဲ့ထဲ မထည့်ရသေးဘဲ Check-In ဝင်ထားသူ မရှိသေးပါ</p>`;
             }
+            syncTeamFormGuard(true);
 
             renderCalendarAndLogs(d.history);
             fetchPayslipData(rewardsSummary);
@@ -6165,8 +6168,89 @@
             );
         }
 
+        function extractTeamLeaderName(membersStr) {
+            const s = String(membersStr || '').trim();
+            if (!s) return '';
+            const m = s.match(/([^,]+?)\s*\(\s*Leader\s*\)/i);
+            if (m && m[1]) return m[1].trim();
+            const first = s.split(',')[0] || '';
+            return first.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        }
+
+        function getTodayTakenTeamsMap() {
+            const teams = (globalState && globalState.system && Array.isArray(globalState.system.today_teams))
+                ? globalState.system.today_teams
+                : [];
+            const taken = {};
+            teams.forEach(t => {
+                const key = String(t && t.name || '').trim();
+                if (!key) return;
+                taken[key] = {
+                    leader: extractTeamLeaderName(t.members),
+                    project: String(t.project || '').trim(),
+                    created_time: String(t.created_time || '').trim()
+                };
+            });
+            return taken;
+        }
+
+        function syncTeamFormGuard(autoSelectFree = true) {
+            const sel = document.getElementById('tm-name');
+            const warn = document.getElementById('tm-duplicate-warning');
+            if (!sel) return;
+            const taken = getTodayTakenTeamsMap();
+            const myName = String(currentUser && currentUser.name || '').trim().toLowerCase();
+            const opts = Array.from(sel.options);
+
+            let firstUnusedVal = null;
+            opts.forEach(opt => {
+                const baseVal = opt.value;
+                const info = taken[baseVal];
+                if (!info) {
+                    opt.textContent = baseVal;
+                    if (!firstUnusedVal) firstUnusedVal = baseVal;
+                } else {
+                    const isMine = myName && info.leader && info.leader.toLowerCase() === myName;
+                    opt.textContent = isMine
+                        ? `${baseVal} — သင်ဖွဲ့ပြီး (Update)`
+                        : `${baseVal} — ဖွဲ့ပြီး (${info.leader || 'အခြား TL'})`;
+                }
+            });
+
+            if (autoSelectFree && firstUnusedVal) {
+                const curInfo = taken[sel.value];
+                const curIsOther = curInfo && (!myName || !curInfo.leader || curInfo.leader.toLowerCase() !== myName);
+                if (curIsOther) sel.value = firstUnusedVal;
+            }
+
+            if (!warn) return;
+            const selInfo = taken[sel.value];
+            if (!selInfo) {
+                warn.classList.add('hidden');
+                warn.innerHTML = '';
+                return;
+            }
+            const isMine = myName && selInfo.leader && selInfo.leader.toLowerCase() === myName;
+            warn.classList.remove('hidden');
+            if (isMine) {
+                warn.className = 'mt-2 rounded-xl px-3 py-2 text-[10px] font-bold leading-relaxed mm-text bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200';
+                warn.innerHTML = `ℹ️ ယနေ့ သင်ဖွဲ့ထားပြီးသား <b>${escapeHtml(sel.value)}</b> ကို ပြန်လည် Update လုပ်မည်ဖြစ်ပါသည်။`;
+            } else {
+                const altHint = firstUnusedVal ? ` <b>${escapeHtml(firstUnusedVal)}</b>` : ' အခြားအဖွဲ့အမည်';
+                warn.className = 'mt-2 rounded-xl px-3 py-2 text-[10px] font-bold leading-relaxed mm-text bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200';
+                warn.innerHTML = `⚠️ ယနေ့ <b>${escapeHtml(sel.value)}</b> ကို <b>${escapeHtml(selInfo.leader || 'အခြား TL')}</b> ဖွဲ့ပြီးသား ဖြစ်နေပါသည်။ စာရင်းမထပ်စေရန်${altHint} ကို ရွေးချယ်ပေးပါ။`;
+            }
+        }
+
         function submitTeam() {
             const name = document.getElementById('tm-name').value;
+            const taken = getTodayTakenTeamsMap();
+            const existing = taken[name];
+            const myName = String(currentUser && currentUser.name || '').trim().toLowerCase();
+            if (existing && existing.leader && (!myName || existing.leader.toLowerCase() !== myName)) {
+                syncTeamFormGuard(false);
+                return showToast(`ယနေ့ ${name} ကို ${existing.leader} ဖွဲ့ပြီးသားဖြစ်၍ အခြားအဖွဲ့အမည် ရွေးချယ်ပေးပါ`, "warning");
+            }
             const boxes = document.querySelectorAll('input[name="tm-member"]:checked');
             const members = [];
             boxes.forEach(b => {
@@ -6370,6 +6454,7 @@
 
             if (t === 'home' && homeRadarChartInstance) setTimeout(() => homeRadarChartInstance.resize(), 50);
             if (t === 'kpi-detail' && profileRadarChartInstance) setTimeout(() => profileRadarChartInstance.resize(), 50);
+            if (t === 'team') syncTeamFormGuard(true);
             window.scrollTo({ top: 0, behavior: gbfPrefersReducedMotion() ? 'auto' : 'smooth' });
         }
 

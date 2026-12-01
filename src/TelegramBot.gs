@@ -2528,14 +2528,94 @@ function runMorningCheckInReminders(forceRun, nowOverride) {
 }
 
 /**
- * ⏱️ Lightweight 5-minute morning dispatcher: exits in ~15ms outside 06:58–09:45 Yangon or on Sundays.
- * Runs Assistant Check-In (08:55–09:00 AM MVP) BEFORE the 09:00 AM reminder wave so assisted staff aren't reminded.
+ * 🌆 Sends a single Private Bot Check-Out Reminder at 06:00 PM (Mon–Sat)
+ * ONLY to active employees who checked in today and have NOT pressed Check-Out yet.
  */
-function runMorningReminderAndAssistTick() {
-  const now = new Date();
+function runEveningCheckOutReminders(forceRun, nowOverride) {
+  try {
+    const now = nowOverride instanceof Date ? nowOverride : new Date();
+    const clk = getYangonClockParts_(now);
+    const isForced = forceRun === true;
+    if (!isForced && (clk.isSunday || isSundayInYangon_(now))) return { skipped: "sunday" };
+    if (!isForced && (clk.ygnMin < 1080 || clk.ygnMin > 1094)) return { skipped: "outside_window" };
+
+    const settings = getSettings();
+    if (String(settings.EVENING_CHECKOUT_REMINDER_ENABLED || "YES").trim().toUpperCase() === "NO") return { skipped: "disabled" };
+    if (!getBotToken()) return { skipped: "missing_token" };
+
+    const todayStr = Utilities.formatDate(now, GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+    const slotKey = `EVENING_CO_REMIND_${todayStr}`;
+    const cache = CacheService.getScriptCache();
+    const props = PropertiesService.getScriptProperties();
+    if (!isForced && (cache.get(slotKey) || props.getProperty("EVENING_CO_REMIND_LAST_DATE") === todayStr)) {
+      return { skipped: "already_sent" };
+    }
+
+    const currentMonth = todayStr.slice(0, 7);
+    const st = getFullSystemState("__GROUP_VIEWER__", "EveningReminder", null, currentMonth);
+    const sys = (st && st.system) ? st.system : {};
+    const checkedList = sys.today_checked_in_list || [];
+    const pendingOutList = checkedList.filter(item => item && item.id && !String(item.out_time || "").trim());
+
+    if (pendingOutList.length === 0) {
+      if (!isForced) {
+        cache.put(slotKey, "1", 21600);
+        props.setProperty("EVENING_CO_REMIND_LAST_DATE", todayStr);
+      }
+      return { ok: true, pendingOut: 0, sent: 0, allCheckedOut: true };
+    }
+
+    const empSheet = getGBFSpreadsheet_().getSheetByName("HR_Employees");
+    const chatByEmpId = {};
+    if (empSheet && empSheet.getLastRow() > 1) {
+      const empRows = empSheet.getDataRange().getValues();
+      for (let i = 1; i < empRows.length; i++) {
+        const id = String(empRows[i][1] || "").trim();
+        const chatId = sanitizeTelegramChatId_(empRows[i][0]);
+        const status = String(empRows[i][7] || "Active").trim().toLowerCase();
+        if (id && chatId && status !== "inactive") chatByEmpId[id] = chatId;
+      }
+    }
+
+    let sentCount = 0;
+    pendingOutList.forEach(item => {
+      const chatId = chatByEmpId[String(item.id).trim()];
+      if (!chatId) return;
+      const msg = `🌆 <b><u>ရုံးဆင်း Check-Out သတိပေးချက်</u></b> <i>(06:00 PM)</i>\n` +
+        `<blockquote>မင်္ဂလာပါ <b>${escapeHtmlText_(item.name)}</b> ခင်ဗျာ —\n` +
+        `ယနေ့ (<code>${escapeHtmlText_(todayStr)}</code>) မနက် <code>${escapeHtmlText_(item.time || "-")}</code> တွင် Check-In ဝင်ထားပြီး <b>Check-Out မနှိပ်ရသေးပါ</b>။\n` +
+        `အလုပ်ပြီးဆုံးပါက မှတ်တမ်းပြည့်စုံစေရန် Check-Out နှိပ်ပေးပါရန် သတိပေးအပ်ပါသည်။</blockquote>\n` +
+        `👇 <i>အောက်ပါခလုတ်ကို နှိပ်၍ Check-Out ပြုလုပ်နိုင်ပါသည်</i>`;
+      const res = sendTelegramHTML(chatId, msg, buildPrivatePortalKeyboard_(chatId, {
+        miniAppLabel: "🏁 App တွင် Check-Out နှိပ်ရန်",
+        rowButtons: [{ text: "📍 ယနေ့ရုံးတက်", callback_data: "CMD_CHECKIN" }]
+      }));
+      if (res && res.ok) sentCount++;
+    });
+
+    if (!isForced) {
+      cache.put(slotKey, "1", 21600);
+      props.setProperty("EVENING_CO_REMIND_LAST_DATE", todayStr);
+    }
+    return { ok: true, pendingOut: pendingOutList.length, sent: sentCount };
+  } catch (e) {
+    console.error("Evening Check-Out Reminder Error:", e);
+    return { ok: false, error: e.message };
+  }
+}
+
+/**
+ * ⏱️ Lightweight 5-minute automation dispatcher: exits in ~15ms outside active windows or on Sundays.
+ * - Morning (06:58–09:44): Assistant Check-In (08:54–09:00 MVP) BEFORE 09:00 reminder wave + 6x 30-min reminders (07:00–09:30)
+ * - Evening (18:00–18:14): Single Private Bot Check-Out reminder for still-checked-in staff
+ */
+function runMorningReminderAndAssistTick(nowOverride) {
+  const now = nowOverride instanceof Date ? nowOverride : new Date();
   const clk = getYangonClockParts_(now);
   if (clk.isSunday || isSundayInYangon_(now)) return { skipped: "sunday" };
-  if (clk.ygnMin < 418 || clk.ygnMin > 584) return { skipped: "outside_window" };
+  const inMorning = clk.ygnMin >= 418 && clk.ygnMin <= 584;
+  const inEveningCo = clk.ygnMin >= 1080 && clk.ygnMin <= 1094;
+  if (!inMorning && !inEveningCo) return { skipped: "outside_window" };
 
   const assistRes = (clk.ygnMin >= 534 && clk.ygnMin <= 540)
     ? runAssistantCheckInCheck(false, now)
@@ -2543,14 +2623,17 @@ function runMorningReminderAndAssistTick() {
   const remindRes = (clk.ygnMin >= 420 && clk.ygnMin <= 584)
     ? runMorningCheckInReminders(false, now)
     : { skipped: "not_remind_window" };
-  return { ok: true, assist: assistRes, reminder: remindRes };
+  const eveningCoRes = inEveningCo
+    ? runEveningCheckOutReminders(false, now)
+    : { skipped: "not_evening_window" };
+  return { ok: true, assist: assistRes, reminder: remindRes, eveningCheckout: eveningCoRes };
 }
 
 /**
  * Installs idempotent Apps Script time triggers:
  * 1) 09:20 AM Morning Group Digest
  * 2) 06:15 PM Evening Group Digest
- * 3) 5-min Morning Automation Tick (6x 30-min private reminders 07:00–09:30 + 08:55–09:00 MVP Assistant Check-In)
+ * 3) 5-min Automation Tick (07:00–09:30 Check-In reminders, 08:54–09:00 MVP Assist, 18:00 Check-Out reminder)
  */
 function installGroupDigestTriggers() {
   const targetFns = new Set([
@@ -2564,9 +2647,9 @@ function installGroupDigestTriggers() {
   ScriptApp.newTrigger("runMorningAttendanceDigest").timeBased().everyDays(1).atHour(9).nearMinute(20).create();
   ScriptApp.newTrigger("runEveningAttendanceDigest").timeBased().everyDays(1).atHour(18).nearMinute(15).create();
   ScriptApp.newTrigger("runMorningReminderAndAssistTick").timeBased().everyMinutes(5).create();
-  Logger.log("⏰ Installed daily 09:20 AM & 06:15 PM Group Digest + 5-min Morning Reminder/Assist triggers.");
+  Logger.log("⏰ Installed daily 09:20 AM & 06:15 PM Group Digest + 5-min Reminder/Assist/Check-Out triggers.");
   return {
     success: true,
-    triggers: ["runMorningAttendanceDigest (09:20)", "runEveningAttendanceDigest (18:15)", "runMorningReminderAndAssistTick (every 5m: 07:00–09:30 reminders & 08:55–09:00 assist)"]
+    triggers: ["runMorningAttendanceDigest (09:20)", "runEveningAttendanceDigest (18:15)", "runMorningReminderAndAssistTick (every 5m: 07:00–09:30 in, 08:54–09:00 assist, 18:00 out)"]
   };
 }

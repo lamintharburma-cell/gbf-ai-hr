@@ -455,7 +455,8 @@ function initApproverSettings() {
     ["GROUP_ATTENDANCE_MODE", val("GROUP_ATTENDANCE_MODE", "LIVE_EDIT"), "LIVE_EDIT = ယနေ့ Group စာတစ်စောင်တည်းကို အချိန်နှင့်တစ်ပြေးညီ Update လုပ်မည် | NEW_MESSAGE = ဝင်တိုင်း စာအသစ်ပို့မည်"],
     ["GROUP_DIGEST_ENABLED", val("GROUP_DIGEST_ENABLED", "YES"), "YES ထားပါက မနက် 09:20 နှင့် ညနေ 06:15 တွင် Group Summary Digest ပို့မည် (တနင်္ဂနွေ ပိတ်)"],
     ["MORNING_REMINDER_ENABLED", val("MORNING_REMINDER_ENABLED", "YES"), "YES = မနက် 07:00–09:30 နာရီဝက်ခြား (၆ ကြိမ်) မဝင်ရသေးသူတိုင်းထံ Private Reminder ပို့မည်"],
-    ["AUTO_ASSIST_CHECKIN_EMP_IDS", val("AUTO_ASSIST_CHECKIN_EMP_IDS", "1001"), "08:55–09:00 AM အတွင်း မဝင်ရသေးပါက HQ MVP Assistant Check-In သွင်းပေးမည့် Emp ID များ"]
+    ["AUTO_ASSIST_CHECKIN_EMP_IDS", val("AUTO_ASSIST_CHECKIN_EMP_IDS", "1001"), "08:55–09:00 AM အတွင်း မဝင်ရသေးပါက HQ MVP Assistant Check-In သွင်းပေးမည့် Emp ID များ"],
+    ["EVENING_CHECKOUT_REMINDER_ENABLED", val("EVENING_CHECKOUT_REMINDER_ENABLED", "YES"), "YES = ညနေ 06:00 PM (Mon–Sat) Check-Out မနှိပ်ရသေးသူများထံ Private Bot Reminder ၁ ကြိမ် ပို့မည်"]
   ];
 
   const rowsToAppend = defaultRows.filter(r => !existingKeys.has(r[0]));
@@ -1259,6 +1260,24 @@ function processWebAppAdvance(data) {
   });
 }
 
+function extractTeamLeaderName_(membersStr, membersJson) {
+  if (membersJson) {
+    try {
+      const parsed = typeof membersJson === "string" ? JSON.parse(membersJson) : membersJson;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const ldr = parsed.find(m => m && String(m.role || "").trim().toLowerCase() === "leader") || parsed[0];
+        if (ldr && ldr.name) return String(ldr.name).trim();
+      }
+    } catch (e) {}
+  }
+  const s = String(membersStr || "").trim();
+  if (!s) return "";
+  const m = s.match(/([^,]+?)\s*\(\s*Leader\s*\)/i);
+  if (m && m[1]) return m[1].trim();
+  const first = s.split(",")[0] || "";
+  return first.replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
 function processWebAppTeam(data) {
   return withScriptLock_("processWebAppTeam", () => {
     const dup = checkIdempotency_(data.idempotencyKey);
@@ -1271,22 +1290,46 @@ function processWebAppTeam(data) {
     const settings = getSettings();
     const sheet = getGBFSpreadsheet_().getSheetByName("Daily_Teams");
     const fDate = Utilities.formatDate(new Date(), GBF_CONFIG.GMT_OFFSET, "yyyy-MM-dd");
+    const reqTeamName = String(data.team_name || "").trim();
+    const reqLeader = String(data.emp_name || "").trim();
+
+    const canOverride = data.force_override === true && assertAuthorizedRole_(data.emp_id, ["TM", "MM"]).authorized;
+    if (sheet && reqTeamName && !canOverride) {
+      const recentRows = getLastNRows(sheet, 100, 6);
+      for (let i = recentRows.length - 1; i >= 0; i--) {
+        const rDate = normalizeDateStr(recentRows[i][1]);
+        const rName = String(recentRows[i][2] || "").trim();
+        if (rDate === fDate && rName.toLowerCase() === reqTeamName.toLowerCase()) {
+          const existingLeader = extractTeamLeaderName_(recentRows[i][4], recentRows[i][5]);
+          if (existingLeader && reqLeader && existingLeader.toLowerCase() !== reqLeader.toLowerCase()) {
+            return {
+              success: false,
+              duplicate_team: true,
+              existing_leader: existingLeader,
+              message: `⚠️ ယနေ့ ${reqTeamName} ကို ${existingLeader} ဖွဲ့စည်းပြီးသား ဖြစ်နေပါသည်။ စာရင်းမထပ်စေရန် အခြားအဖွဲ့အမည် (ဥပမာ Team 2 / Team 3) ကို ရွေးချယ်ပေးပါ။`
+            };
+          }
+          break;
+        }
+      }
+    }
+
     const members = Array.isArray(data.members) ? data.members.slice() : [];
     if (!members.some(m => m.name === data.emp_name)) members.unshift({ name: data.emp_name, role: "Leader" });
     const membersStr = members.map(m => `${m.name} (${m.role})`).join(", ");
-    sheet.appendRow(["TEAM-" + new Date().getTime(), fDate, data.team_name, data.project, membersStr, JSON.stringify(members)]);
+    sheet.appendRow(["TEAM-" + new Date().getTime(), fDate, reqTeamName, data.project, membersStr, JSON.stringify(members)]);
     SpreadsheetApp.flush();
 
     const freshState = getFullSystemState(data.emp_id, data.emp_name, data.chat_id, data.selected_month, true);
-    const groupRosterMsg = buildConsolidatedTeamsGroupMessage_(sheet, fDate, data.team_name, data.project, members, freshState);
+    const groupRosterMsg = buildConsolidatedTeamsGroupMessage_(sheet, fDate, reqTeamName, data.project, members, freshState);
     if (settings.TELEGRAM_GROUP_CHAT_ID) {
       const grpChatId = String(settings.TELEGRAM_GROUP_CHAT_ID).trim();
       const mode = String(settings.GROUP_ATTENDANCE_MODE || "LIVE_EDIT").toUpperCase();
       upsertGroupBoardMessage_(grpChatId, "GRP_TEAM_MSG_LATEST", groupRosterMsg, buildGroupTeamsKeyboard_(settings), mode, resolveGroupThreadId_(grpChatId, settings), fDate);
     }
-    notifyPerformerAndMembersTeam_(data, members, fDate, data.chat_id);
+    notifyPerformerAndMembersTeam_(Object.assign({}, data, { team_name: reqTeamName }), members, fDate, data.chat_id);
 
-    logToAudit("TEAM_ASSIGNED", data.emp_id, data.emp_name, `${data.team_name} (${data.project})`, data.idempotencyKey);
+    logToAudit("TEAM_ASSIGNED", data.emp_id, data.emp_name, `${reqTeamName} (${data.project})`, data.idempotencyKey);
     const res = {
       success: true,
       message: "📡 အဖွဲ့ဖွဲ့စည်းပြီးပါပြီ။",

@@ -1308,3 +1308,169 @@ test('Test 10: Security Session Hardening (Mon–Sat TTL, Zero-Trust doGet/API, 
   assert.equal(sprayLocked.success, false);
   assert.equal(sprayLocked.rate_limited, true);
 });
+
+test('Test 11: v9.6.7 Duplicate Team Collision Guard & 6:00 PM Evening Check-Out Reminder', () => {
+  const filesToLoad = ['Config.gs', 'Database.gs', 'PayrollEngine.gs', 'TelegramIdentity.gs', 'TelegramBot.gs', 'Code.gs'];
+  const empRows = [
+    ['Telegram_Chat_ID', 'Official_Emp_ID', 'Employee_Name', 'Role', 'Phone', 'Joined_Date', 'Base_Salary', 'Status'],
+    ['6062798917', '1001', 'Ko La Min Thar', 'TM', '', '', 800000, 'Active'],
+    ['222000111', '1002', 'Ko Myint Thein Zaw', 'TL', '', '', 500000, 'Active'],
+    ['333000111', '2006', 'Ko Myo', 'TL', '', '', 500000, 'Active'],
+    ['8631209352', '8888', 'AI-TL', 'TM', '', '', 1000000, 'Inactive']
+  ];
+  const teamRows = [
+    ['Team_ID', 'Date', 'Team_Name', 'Project', 'Members', 'Members_JSON'],
+    ['TEAM-1796095931980', '2026-12-01', 'Team 1 (Alpha)', 'YTP', 'Ko Myint Thein Zaw (Leader), Ko Tin Tun Aung (JT)', JSON.stringify([{ name: 'Ko Myint Thein Zaw', role: 'Leader' }, { name: 'Ko Tin Tun Aung', role: 'JT' }])]
+  ];
+  const settingsRows = [
+    ['Key', 'Value', 'Description'],
+    ['EVENING_CHECKOUT_REMINDER_ENABLED', 'YES', ''],
+    ['MORNING_REMINDER_ENABLED', 'YES', '']
+  ];
+  const auditRows = [['Timestamp', 'Action', 'Emp_ID', 'Emp_Name', 'Details', 'Idemp']];
+  const makeSheet = (rows) => ({
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getDataRange: () => ({ getValues: () => rows.map(r => r.slice()) }),
+    getRange: (r, c, nr, nc) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(row => row.slice(c - 1, c - 1 + (nc || 1))),
+      getDisplayValues: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(row => row.slice(c - 1, c - 1 + (nc || 1)).map(v => String(v === undefined || v === null ? '' : v))),
+      setValue: (v) => { rows[r - 1][c - 1] = v; },
+      setValues: (vals) => vals.forEach((vRow, idx) => { rows[r - 1 + idx] = vRow; })
+    }),
+    appendRow: (r) => { rows.push(r); }
+  });
+  const sheets = {
+    HR_Employees: makeSheet(empRows),
+    Daily_Teams: makeSheet(teamRows),
+    System_Settings: makeSheet(settingsRows),
+    System_Audit_Logs: makeSheet(auditRows)
+  };
+  const propStore = { BOT_TOKEN: 'TEST-TOKEN-11', TG_LINK_SECRET: 'sec-11', WEB_APP_URL: 'https://example.test/exec' };
+  const cacheStore = {};
+  const sentMessages = [];
+
+  const context = vm.createContext({
+    console, Date, Math, Number, String, Array, Object, Set, JSON, encodeURIComponent, parseInt, parseFloat, isNaN, isFinite,
+    Utilities: {
+      getUuid: () => 'uuid-11',
+      formatDate: (d, _tz, fmt) => {
+        const ygn = new Date(d.getTime() + 390 * 60000);
+        const yyyy = ygn.getUTCFullYear();
+        const mo = String(ygn.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(ygn.getUTCDate()).padStart(2, '0');
+        if (fmt === 'yyyy-MM-dd') return `${yyyy}-${mo}-${dd}`;
+        return '06:00 PM';
+      },
+      computeHmacSha256Signature: (m, s) => [...crypto.createHmac('sha256', s).update(m).digest()],
+      base64EncodeWebSafe: b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_')
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: k => propStore[k] || null,
+        setProperty: (k, v) => { propStore[k] = v; }
+      })
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: k => (Object.prototype.hasOwnProperty.call(cacheStore, k) ? cacheStore[k] : null),
+        put: (k, v) => { cacheStore[k] = String(v); },
+        remove: k => { delete cacheStore[k]; }
+      })
+    },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: n => sheets[n] || null }), flush: () => {} },
+    UrlFetchApp: {
+      fetch: (_url, opts) => {
+        const payload = opts && opts.payload ? JSON.parse(opts.payload) : {};
+        sentMessages.push(payload);
+        return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ ok: true, result: { message_id: sentMessages.length } }) };
+      }
+    },
+    Logger: { log: () => {} }
+  });
+
+  for (const f of filesToLoad) vm.runInContext(fs.readFileSync(path.join(SRC_DIR, f), 'utf8'), context);
+
+  // Stub state for Evening Check-Out tests (1001 & 2006 still checked in, 1002 already checked out, 8888 inactive)
+  context.getFullSystemState = () => ({
+    system: {
+      today_checked_in_list: [
+        { id: '1001', name: 'Ko La Min Thar', time: '08:50 AM', out_time: '' },
+        { id: '1002', name: 'Ko Myint Thein Zaw', time: '08:39 AM', out_time: '05:45 PM' },
+        { id: '2006', name: 'Ko Myo', time: '08:44 AM', out_time: '' },
+        { id: '8888', name: 'AI-TL', time: '08:00 AM', out_time: '' }
+      ]
+    }
+  });
+  context.notifyPerformerAndMembersTeam_ = () => {};
+  context.buildConsolidatedTeamsGroupMessage_ = () => 'TEAM_ROSTER';
+  context.upsertGroupBoardMessage_ = () => {};
+
+  // A. Evening Check-Out Reminder gates
+  const sunEvening = new Date(Date.UTC(2026, 10, 29, 18, 2, 0) - 390 * 60000); // Sun 2026-11-29 18:02 YGN
+  assert.equal(context.runEveningCheckOutReminders(false, sunEvening).skipped, 'sunday');
+
+  const tueAfternoon = new Date(Date.UTC(2026, 11, 1, 14, 0, 0) - 390 * 60000); // Tue 2026-12-01 14:00 YGN
+  assert.equal(context.runEveningCheckOutReminders(false, tueAfternoon).skipped, 'outside_window');
+  assert.equal(context.runMorningReminderAndAssistTick(tueAfternoon).skipped, 'outside_window');
+
+  // Fires cleanly via 5-min dispatcher at Tue 2026-12-01 18:02 YGN
+  const tueEvening = new Date(Date.UTC(2026, 11, 1, 18, 2, 0) - 390 * 60000);
+  const tickRes = context.runMorningReminderAndAssistTick(tueEvening);
+  assert.equal(tickRes.ok, true);
+  assert.equal(tickRes.eveningCheckout.ok, true);
+  assert.equal(tickRes.eveningCheckout.pendingOut, 3);
+  assert.equal(tickRes.eveningCheckout.sent, 2, 'Should send ONLY to active bound pending-checkout staff (1001, 2006), skipping checked-out 1002 and inactive 8888');
+  assert.deepEqual(Array.from(sentMessages.map(m => String(m.chat_id))), ['6062798917', '333000111']);
+  assert.ok(sentMessages[0].text.includes('Check-Out') && sentMessages[0].text.includes('08:50 AM'));
+
+  // Idempotency: second tick at 18:07 YGN must NOT re-send
+  const tueEvening2 = new Date(Date.UTC(2026, 11, 1, 18, 7, 0) - 390 * 60000);
+  const tickRes2 = context.runMorningReminderAndAssistTick(tueEvening2);
+  assert.equal(tickRes2.eveningCheckout.skipped, 'already_sent');
+  assert.equal(sentMessages.length, 2);
+
+  // B. Cross-leader Duplicate Team Guard in processWebAppTeam
+  context.Utilities.formatDate = () => '2026-12-01';
+  const dupTeamRes = context.processWebAppTeam({
+    emp_id: '2006',
+    emp_name: 'Ko Myo',
+    team_name: 'Team 1 (Alpha)',
+    project: 'YTP',
+    members: [{ name: 'Ko Myo', role: 'Leader' }],
+    idempotencyKey: 'idemp-team-dup'
+  });
+  assert.equal(dupTeamRes.success, false);
+  assert.equal(dupTeamRes.duplicate_team, true);
+  assert.equal(dupTeamRes.existing_leader, 'Ko Myint Thein Zaw');
+  assert.equal(teamRows.length, 2, 'Blocked duplicate must NOT append a colliding row');
+
+  // Different unused Team 2 (Beta) succeeds cleanly
+  const okTeam2Res = context.processWebAppTeam({
+    emp_id: '2006',
+    emp_name: 'Ko Myo',
+    team_name: 'Team 2 (Beta)',
+    project: 'YTP',
+    members: [{ name: 'Ko Myo', role: 'Leader' }],
+    idempotencyKey: 'idemp-team-ok2'
+  });
+  assert.equal(okTeam2Res.success, true);
+  assert.equal(teamRows.length, 3);
+
+  // Same leader updating their own Team 1 (Alpha) is still allowed
+  const ownUpdateRes = context.processWebAppTeam({
+    emp_id: '1002',
+    emp_name: 'Ko Myint Thein Zaw',
+    team_name: 'Team 1 (Alpha)',
+    project: 'MPT',
+    members: [{ name: 'Ko Myint Thein Zaw', role: 'Leader' }],
+    idempotencyKey: 'idemp-team-own'
+  });
+  assert.equal(ownUpdateRes.success, true);
+  assert.equal(teamRows.length, 4);
+
+  // C. Index.html Team Form guard wiring check
+  const html = fs.readFileSync(path.join(SRC_DIR, 'Index.html'), 'utf8');
+  assert.ok(html.includes('syncTeamFormGuard') && html.includes('tm-duplicate-warning') && html.includes('Team 4 (Delta)'));
+});

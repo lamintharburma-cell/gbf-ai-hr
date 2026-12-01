@@ -20,6 +20,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) with GAS
 
 ---
 
+## [v9.6.7 Production LTS] — 2026-12-01 (`@59`)
+### Added
+- **6:00 PM Private Check-Out Reminder (`runEveningCheckOutReminders` in `TelegramBot.gs`):** Runs once per workday (`18:00–18:14` Yangon, Mon–Sat, before the `18:15` Evening Group Digest) via the existing 5-minute `runMorningReminderAndAssistTick` dispatcher, sending a Burmese Rich HTML reminder with 1-tap Check-Out button exclusively to active bound employees who checked in today and have not checked out yet, guarded by `EVENING_CHECKOUT_REMINDER_ENABLED` (`YES`) and daily idempotency (`EVENING_CO_REMIND_YYYY-MM-DD`).
+- **Defense-in-Depth Team Name Collision Guard (`processWebAppTeam` in `Code.gs` + `syncTeamFormGuard` in `Index.html`):** Auto-selects the next unused squad (`Team 1 (Alpha)`–`Team 4 (Delta)`), labels already-claimed squads with today's leader, shows a Burmese inline warning banner, and blocks accidental cross-leader overwrites on the same date (`duplicate_team: true`) while allowing the original leader to update their own squad.
+
+### Operational Fixes (Live Go-Live Day 1 — `2026-12-01`)
+- Fixed duplicate `Team 1 (Alpha)` collision in `Daily_Teams` (`TEAM-1796097201640` / Ko Myo → `Team 2 (Beta)`).
+- Deactivated test account `8888: AI-TL` (`HR_Employees!H18` → `Inactive`) so production roster headcount (`17`) and December payroll remain clean.
+
+---
+
 ## [v9.6.6 Production LTS] — 2026-11-29 (`@58`)
 ### Added
 - **6× Individual Morning Check-In Reminders (`runMorningCheckInReminders` in `TelegramBot.gs`):** Sends 100% Burmese Private Bot reminders with 1-tap Check-In button every 30 minutes (`07:00`, `07:30`, `08:00`, `08:30`, `09:00`, `09:30` Yangon, Mon–Sat) exclusively to bound active employees who have not yet checked in or taken Approved Leave, with per-slot deduplication (`MORNING_REMIND_SLOT_YYYY-MM-DD_N`).

@@ -4,7 +4,7 @@
  */
 
 const GBF_CONFIG = {
-  VERSION: "v9.6.6 Production LTS",
+  VERSION: "v9.6.7 Production LTS",
   TIMEZONE: "Asia/Rangoon",
   GMT_OFFSET: "GMT+6:30",
   DEFAULT_BOT_USERNAME: "GBF_HRMS_Bot",
@@ -207,7 +207,8 @@ function getSettings(forceRefresh) {
     TELEGRAM_GROUP_THREAD_ID: "",
     GROUP_DIGEST_ENABLED: "YES",
     MORNING_REMINDER_ENABLED: "YES",
-    AUTO_ASSIST_CHECKIN_EMP_IDS: "1001"
+    AUTO_ASSIST_CHECKIN_EMP_IDS: "1001",
+    EVENING_CHECKOUT_REMINDER_ENABLED: "YES"
   };
 
   const sheet = getGBFSpreadsheet_().getSheetByName("System_Settings");
